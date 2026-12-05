@@ -2,8 +2,8 @@ name: Android Auto Release
 
 on:
   push:
-    branches:
-      - main
+    tags:
+      - 'v*'
   workflow_dispatch:
 
 permissions:
@@ -87,10 +87,15 @@ jobs:
             echo "ERROR: Could not determine versionName." >&2
             exit 1
           fi
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="v$VERSION_NAME"
+          fi
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"
-          echo "title=Daily Reports v$VERSION_NAME (Build $VERSION_CODE)" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "title=Daily Reports $TAG (Build $VERSION_CODE)" >> "$GITHUB_OUTPUT"
 
       - name: Verify APK outputs
         run: |
