@@ -429,9 +429,9 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.isAdminSession(appContext)) {
+        if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
             onCloudResult?.invoke(false)
-            return Result.failure(SecurityException("Admin access required."))
+            return Result.failure(SecurityException("Permission denied."))
         }
         if (employeeId.isBlank() || holidayId.isBlank()) {
             onCloudResult?.invoke(false)
@@ -487,9 +487,9 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.isAdminSession(appContext)) {
+        if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
             onCloudResult?.invoke(false)
-            return Result.failure(SecurityException("Admin access required."))
+            return Result.failure(SecurityException("Permission denied."))
         }
         val modified = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_PH_AVAILED_BY_YEAR_EMP)
@@ -544,9 +544,9 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.isAdminSession(appContext)) {
+        if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
             onCloudResult?.invoke(false)
-            return Result.failure(SecurityException("Admin access required."))
+            return Result.failure(SecurityException("Permission denied."))
         }
         if (employeeId.isBlank() || slotNumber !in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR) {
             onCloudResult?.invoke(false)
@@ -621,9 +621,9 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.isAdminSession(appContext)) {
+        if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
             onCloudResult?.invoke(false)
-            return Result.failure(SecurityException("Admin access required."))
+            return Result.failure(SecurityException("Permission denied."))
         }
         if (employeeId.isBlank() || slotNumber !in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR) {
             onCloudResult?.invoke(false)

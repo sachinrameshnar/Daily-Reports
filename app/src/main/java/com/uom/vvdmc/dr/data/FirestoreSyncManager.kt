@@ -192,6 +192,11 @@ object FirestoreSyncManager {
         return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
     }
 
+    private fun canSyncHolidayLeave(): Boolean {
+        val ctx = appCtx ?: return false
+        return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
+    }
+
     private fun scrubNonAdminPendingQueue(context: Context) {
         if (RoleAccessController.isAdminFlavor()) return
         val prefs = context.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
@@ -201,7 +206,6 @@ object FirestoreSyncManager {
             remove(KEY_PENDING_STAFF_DELETES)
             remove(KEY_PENDING_SCHEDULE_UPSERTS)
             remove(KEY_PENDING_SCHEDULE_DELETES)
-            remove(KEY_PENDING_HOLIDAY_YEAR_UPSERTS)
             remove(KEY_PENDING_HOLIDAY_YEAR_DELETES)
             remove(KEY_PENDING_ALLOWANCE_PAID)
             remove(KEY_PENDING_ALERT_UPSERTS)
@@ -1551,14 +1555,14 @@ object FirestoreSyncManager {
 
                 val localYears = PublicHolidayLeaveStore.getAllYearHolidayLeaveData(appContext)
                 val preservedLocal = localYears.filter { local ->
-                    isAdminSession() &&
+                    canSyncHolidayLeave() &&
                         local.yearKey !in pendingDeletes && (
                             local.yearKey in pendingUpserts ||
                                 (local.yearKey !in remoteByKey && local.yearKey !in knownCloudKeys)
                             )
                 }
 
-                if (!snapshot.metadata.hasPendingWrites() && isAdminSession()) {
+                if (!snapshot.metadata.hasPendingWrites() && canSyncHolidayLeave()) {
                     val unqueued = localYears.filter {
                         it.yearKey !in remoteByKey &&
                             it.yearKey !in knownCloudKeys &&
@@ -2017,7 +2021,7 @@ object FirestoreSyncManager {
         val appContext = context.applicationContext
         if (appCtx == null) appCtx = appContext
         val cleanKey = yearKey.trim()
-        if (!isAdminSession() || cleanKey.isBlank()) {
+        if (!canSyncHolidayLeave() || cleanKey.isBlank()) {
             onCloudResult?.invoke(false)
             return
         }
@@ -2030,7 +2034,7 @@ object FirestoreSyncManager {
         onCloudResult: ((Boolean) -> Unit)? = null
     ) {
         val cleanKey = yearData.yearKey.trim().replace("/", "-")
-        if (!isAdminSession() || cleanKey.isBlank()) {
+        if (!canSyncHolidayLeave() || cleanKey.isBlank()) {
             onCloudResult?.invoke(false)
             return
         }
