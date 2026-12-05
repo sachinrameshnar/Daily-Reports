@@ -2182,23 +2182,22 @@ object PdfGeneratorService {
 
                 // 3. Employee Info Row (Name | Designation | Emp No.)
                 y += 22f
+                val empNameLine = "कर्मचाऱ्यांचे नाव : $marathiName"
+                drawFittedLeftText(
+                    canvas = canvas,
+                    text = empNameLine,
+                    startX = margin,
+                    baselineY = y,
+                    maxWidth = 275f,
+                    baseSize = 10.5f,
+                    paint = textPaint
+                )
+
                 textPaint.typeface = tiroFont
                 textPaint.color = Color.BLACK
                 textPaint.textSize = 10.5f
-
-                val empNameLine = "कर्मचाऱ्यांचे नाव : $marathiName"
-                textPaint.textAlign = Paint.Align.LEFT
-                var nameSize = 10.5f
-                textPaint.textSize = nameSize
-                while (nameSize > 7.5f && textPaint.measureText(empNameLine) > 222f) {
-                    nameSize -= 0.4f
-                    textPaint.textSize = nameSize
-                }
-                canvas.drawText(empNameLine, margin, y, textPaint)
-
-                textPaint.textSize = 10.5f
                 textPaint.textAlign = Paint.Align.CENTER
-                canvas.drawText("पद : सुरक्षारक्षक", centerX + 12f, y, textPaint)
+                canvas.drawText("पद : सुरक्षारक्षक", margin + 340f, y, textPaint)
 
                 textPaint.textAlign = Paint.Align.RIGHT
                 canvas.drawText("कर्मचारी क्र. : $empNo", rightMargin, y, textPaint)
