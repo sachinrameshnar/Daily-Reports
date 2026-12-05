@@ -2740,7 +2740,7 @@ object PdfGeneratorService {
             textPaint.color = Color.BLACK
             drawFittedLeftText(
                 canvas = canvas,
-                text = "Security Staff Name : $staffDisplay",
+                text = "Name : $staffDisplay",
                 startX = margin + 10f,
                 baselineY = y + 18f,
                 maxWidth = contentWidth - 175f,
@@ -2789,7 +2789,7 @@ object PdfGeneratorService {
             textPaint.textSize = 11.5f
             textPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(
-                "1. Public Holiday Details (${summary.yearKey})",
+                "1. Public Holiday Details",
                 margin,
                 y + 10f,
                 textPaint
@@ -2879,10 +2879,14 @@ object PdfGeneratorService {
 
                     val rowBaseY = y + 13f
                     val srText = String.format(Locale.US, "%02d", idx + 1)
-                    val holidayDayText = entry.holiday.resolvedEnglishDay().ifBlank { "-" }
+                    val holidayDayText = entry.holiday.resolvedMarathiDay().ifBlank {
+                        getMarathiWeekDay(entry.holiday.resolvedEnglishDay())
+                    }.ifBlank { "-" }
                     val availedDateText = entry.availedDate.ifBlank { "Pending" }
                     val availedDayText = if (entry.isAvailed) {
-                        entry.availedDayEnglish.ifBlank { "-" }
+                        entry.availedDayMarathi.ifBlank {
+                            getMarathiWeekDay(entry.availedDayEnglish)
+                        }.ifBlank { "-" }
                     } else {
                         "-"
                     }
@@ -2941,7 +2945,7 @@ object PdfGeneratorService {
             textPaint.textSize = 11.5f
             textPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(
-                "2. Special Leave Details (01 to 10)",
+                "2. Special Leave Details",
                 margin,
                 y + 10f,
                 textPaint
@@ -2998,7 +3002,9 @@ object PdfGeneratorService {
                 val srNoStr = String.format(Locale.US, "%02d", slot.slotNumber)
                 val dateStr = slot.availedDate.ifBlank { "-" }
                 val dayStr = if (slot.isAvailed) {
-                    slot.dayEnglish.ifBlank { "-" }
+                    slot.dayMarathi.ifBlank {
+                        getMarathiWeekDay(slot.dayEnglish)
+                    }.ifBlank { "-" }
                 } else {
                     "-"
                 }
@@ -3043,21 +3049,6 @@ object PdfGeneratorService {
                 y + 16.5f,
                 textPaint
             )
-
-            // Signature Footer on Final Page
-            val sigLineY = 800f
-            val sigTextY = 813f
-            strokePaint.color = Color.BLACK
-            strokePaint.strokeWidth = 0.9f
-            canvas.drawLine(margin + 10f, sigLineY, margin + 170f, sigLineY, strokePaint)
-            canvas.drawLine(rightMargin - 170f, sigLineY, rightMargin - 10f, sigLineY, strokePaint)
-
-            textPaint.typeface = tiroBoldFont
-            textPaint.color = Color.BLACK
-            textPaint.textSize = 9.5f
-            textPaint.textAlign = Paint.Align.CENTER
-            canvas.drawText("Security Staff Signature", margin + 90f, sigTextY, textPaint)
-            canvas.drawText("Assistant Security Officer", rightMargin - 90f, sigTextY, textPaint)
 
             textPaint.typeface = tiroFont
             textPaint.color = mutedTextColor
