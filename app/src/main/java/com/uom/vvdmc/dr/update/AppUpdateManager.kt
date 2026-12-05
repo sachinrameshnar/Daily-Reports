@@ -143,24 +143,22 @@ object AppUpdateManager {
 
     fun deriveBuildCode(versionName: String): Long {
         val parts = parseVersionParts(versionName)
-        if (parts.isEmpty()) return 1L
-        if (parts.size == 1) return parts[0].toLong().coerceAtLeast(1L)
-        if (parts.size == 2 && parts[1] == 0) return parts[0].toLong().coerceAtLeast(1L)
-        val major = parts.getOrElse(0) { 1 }.toLong()
-        val minor = parts.getOrElse(1) { 0 }.toLong()
-        val patch = parts.getOrElse(2) { 0 }.toLong()
+        if (parts.isEmpty()) return 10000L
+        val major = parts.getOrElse(0) { 1 }.toLong().coerceAtLeast(1L)
+        val minor = parts.getOrElse(1) { 0 }.toLong().coerceIn(0L, 99L)
+        val patch = parts.getOrElse(2) { 0 }.toLong().coerceIn(0L, 99L)
         return (major * 10000L + minor * 100L + patch).coerceAtLeast(1L)
     }
 
     fun suggestNextVersionName(currentVersion: String): String {
         val parts = parseVersionParts(currentVersion)
-        val major = parts.getOrElse(0) { 1 }
-        val minor = parts.getOrElse(1) { 0 }
-        val nextMinor = minor + 1
-        return if (nextMinor >= 10) {
-            "${major + 1}.0"
+        val major = parts.getOrElse(0) { 1 }.coerceAtLeast(1)
+        val minor = parts.getOrElse(1) { 0 }.coerceIn(0, 99)
+        val patch = parts.getOrElse(2) { 0 }.coerceIn(0, 99)
+        return if (patch >= 99) {
+            if (minor >= 99) "${major + 1}.0.0" else "$major.${minor + 1}.0"
         } else {
-            "$major.$nextMinor"
+            "$major.$minor.${patch + 1}"
         }
     }
 

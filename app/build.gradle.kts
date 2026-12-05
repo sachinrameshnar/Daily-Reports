@@ -8,24 +8,10 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
-abstract class SyncAppVersionTask : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val sourceFiles: ConfigurableFileCollection
-
-    @get:Internal
-    abstract val versionPropertiesFile: RegularFileProperty
-
-    @get:OutputFile
-    abstract val outputVersionCodeFile: RegularFileProperty
-
-    @get:OutputFile
-    abstract val outputVersionNameFile: RegularFileProperty
-
-    @TaskAction
-    fun syncVersion() {
+object AppVersionSupport {
+    fun computeSourceFilesHash(files: Iterable<File>): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val sortedFiles = sourceFiles.files
+        val sortedFiles = files
             .filter { it.isFile }
             .sortedBy { it.invariantSeparatorsPath }
 
@@ -43,7 +29,61 @@ abstract class SyncAppVersionTask : DefaultTask() {
             digest.update(normalizedBytes.size.toString().toByteArray(Charsets.UTF_8))
             digest.update(normalizedBytes)
         }
-        val currentHash = digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun parseSemVer(rawVersion: String?): Triple<Int, Int, Int> {
+        val core = rawVersion.orEmpty()
+            .trim()
+            .removePrefix("v")
+            .removePrefix("V")
+            .substringBefore("-")
+            .substringBefore("+")
+        val parts = core.split(".")
+            .mapNotNull { it.trim().toIntOrNull() }
+        val major = parts.getOrElse(0) { 1 }.coerceAtLeast(1)
+        val minor = parts.getOrElse(1) { 0 }.coerceIn(0, 99)
+        val patch = parts.getOrElse(2) { 0 }.coerceIn(0, 99)
+        return Triple(major, minor, patch)
+    }
+
+    fun formatSemVer(major: Int, minor: Int, patch: Int): String = "$major.$minor.$patch"
+
+    fun computeSemVerCode(major: Int, minor: Int, patch: Int): Int =
+        (major * 10000) + (minor * 100) + patch
+
+    fun bumpSemVer(major: Int, minor: Int, patch: Int, level: String): Triple<Int, Int, Int> {
+        return when (level.lowercase()) {
+            "major" -> Triple(major + 1, 0, 0)
+            "minor" -> if (minor >= 99) Triple(major + 1, 0, 0) else Triple(major, minor + 1, 0)
+            else -> {
+                if (patch >= 99) {
+                    if (minor >= 99) Triple(major + 1, 0, 0) else Triple(major, minor + 1, 0)
+                } else {
+                    Triple(major, minor, patch + 1)
+                }
+            }
+        }
+    }
+}
+
+abstract class SyncAppVersionTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFiles: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val versionPropertiesFile: RegularFileProperty
+
+    @get:OutputFile
+    abstract val outputVersionCodeFile: RegularFileProperty
+
+    @get:OutputFile
+    abstract val outputVersionNameFile: RegularFileProperty
+
+    @TaskAction
+    fun syncVersion() {
+        val currentHash = AppVersionSupport.computeSourceFilesHash(sourceFiles.files)
 
         val propsFile = versionPropertiesFile.get().asFile
         val props = Properties()
@@ -51,28 +91,34 @@ abstract class SyncAppVersionTask : DefaultTask() {
             propsFile.inputStream().use { props.load(it) }
         }
 
-        var code = props.getProperty("versionCode")?.toIntOrNull() ?: 1
-        var name = props.getProperty("versionName")?.takeIf { it.isNotBlank() } ?: "$code.0"
-        val previousHash = props.getProperty("lastSourceHash").orEmpty()
+        val rawName = props.getProperty("versionName")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        val (initMaj, initMin, initPat) = AppVersionSupport.parseSemVer(rawName)
+        var name = AppVersionSupport.formatSemVer(initMaj, initMin, initPat)
+        var code = AppVersionSupport.computeSemVerCode(initMaj, initMin, initPat)
 
+        val storedCode = props.getProperty("versionCode")?.toIntOrNull() ?: 0
+        val previousHash = props.getProperty("lastSourceHash").orEmpty()
+        val lastSyncedName = props.getProperty("lastSyncedVersionName")?.takeIf { it.isNotBlank() }.orEmpty()
+        val manuallyEditedVersion = lastSyncedName.isNotBlank() && name != lastSyncedName
+
+        var shouldSave = false
         if (previousHash.isBlank()) {
-            props.setProperty("versionCode", code.toString())
-            props.setProperty("versionName", name)
-            props.setProperty("lastSourceHash", currentHash)
-            propsFile.outputStream().use { props.store(it, "Auto-managed app version") }
+            shouldSave = true
+        } else if (manuallyEditedVersion) {
+            shouldSave = true
         } else if (previousHash != currentHash) {
-            code += 1
-            val parts = name.trim()
-                .removePrefix("v")
-                .removePrefix("V")
-                .split(".")
-                .mapNotNull { it.trim().toIntOrNull() }
-            val major = parts.getOrElse(0) { 1 }
-            val minor = parts.getOrElse(1) { 0 }
-            val nextMinor = minor + 1
-            name = if (nextMinor >= 10) "${major + 1}.0" else "$major.$nextMinor"
+            val (bMaj, bMin, bPat) = AppVersionSupport.bumpSemVer(initMaj, initMin, initPat, "patch")
+            name = AppVersionSupport.formatSemVer(bMaj, bMin, bPat)
+            code = AppVersionSupport.computeSemVerCode(bMaj, bMin, bPat)
+            shouldSave = true
+        } else if (storedCode != code || rawName != name || lastSyncedName != name) {
+            shouldSave = true
+        }
+
+        if (shouldSave) {
             props.setProperty("versionCode", code.toString())
             props.setProperty("versionName", name)
+            props.setProperty("lastSyncedVersionName", name)
             props.setProperty("lastSourceHash", currentHash)
             propsFile.outputStream().use { props.store(it, "Auto-managed app version") }
         }
@@ -88,14 +134,63 @@ abstract class SyncAppVersionTask : DefaultTask() {
     }
 }
 
+abstract class BumpAppVersionTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sourceFiles: ConfigurableFileCollection
+
+    @get:Internal
+    abstract val versionPropertiesFile: RegularFileProperty
+
+    @get:Input
+    abstract val bumpLevel: Property<String>
+
+    @TaskAction
+    fun bumpVersion() {
+        val currentHash = AppVersionSupport.computeSourceFilesHash(sourceFiles.files)
+        val propsFile = versionPropertiesFile.get().asFile
+        val props = Properties()
+        if (propsFile.exists()) {
+            propsFile.inputStream().use { props.load(it) }
+        }
+
+        val rawName = props.getProperty("versionName")?.takeIf { it.isNotBlank() } ?: "1.0.0"
+        val (maj, min, pat) = AppVersionSupport.parseSemVer(rawName)
+        val (newMaj, newMin, newPat) = AppVersionSupport.bumpSemVer(maj, min, pat, bumpLevel.get())
+        val newName = AppVersionSupport.formatSemVer(newMaj, newMin, newPat)
+        val newCode = AppVersionSupport.computeSemVerCode(newMaj, newMin, newPat)
+
+        props.setProperty("versionCode", newCode.toString())
+        props.setProperty("versionName", newName)
+        props.setProperty("lastSyncedVersionName", newName)
+        props.setProperty("lastSourceHash", currentHash)
+        propsFile.outputStream().use { props.store(it, "Auto-managed app version") }
+        println("Bumped app version (${bumpLevel.get()}): v$newName (Build $newCode)")
+    }
+}
+
 val syncAppVersionTask = tasks.register<SyncAppVersionTask>("syncAppVersion") {
     group = "versioning"
-    description = "Synchronizes app versionCode and versionName when source files change."
+    description = "Synchronizes SemVer (MAJOR.MINOR.PATCH) and versionCode (MAJOR*10000 + MINOR*100 + PATCH)."
     sourceFiles.from(fileTree("src"))
     versionPropertiesFile.set(layout.projectDirectory.file("version.properties"))
     outputVersionCodeFile.set(layout.buildDirectory.file("generated/versioning/versionCode.txt"))
     outputVersionNameFile.set(layout.buildDirectory.file("generated/versioning/versionName.txt"))
     outputs.upToDateWhen { false }
+}
+
+listOf(
+    "bumpMajor" to "major",
+    "bumpMinor" to "minor",
+    "bumpPatch" to "patch"
+).forEach { (taskName, level) ->
+    tasks.register<BumpAppVersionTask>(taskName) {
+        group = "versioning"
+        description = "Bumps the $level version number and recalculates versionCode."
+        sourceFiles.from(fileTree("src"))
+        versionPropertiesFile.set(layout.projectDirectory.file("version.properties"))
+        bumpLevel.set(level)
+    }
 }
 
 android {
@@ -113,10 +208,13 @@ android {
             load(text.reader())
         }
     }
-    val initialVersionCode = initialVersionProps.getProperty("versionCode")?.toIntOrNull() ?: 1
-    val initialVersionName = initialVersionProps.getProperty("versionName")
+    val initialVersionNameRaw = initialVersionProps.getProperty("versionName")
         ?.takeIf { it.isNotBlank() }
-        ?: "$initialVersionCode.0"
+        ?: "1.0.0"
+    val (initMaj, initMin, initPat) = AppVersionSupport.parseSemVer(initialVersionNameRaw)
+    val initialVersionName = AppVersionSupport.formatSemVer(initMaj, initMin, initPat)
+    val initialVersionCode = initialVersionProps.getProperty("versionCode")?.toIntOrNull()
+        ?: AppVersionSupport.computeSemVerCode(initMaj, initMin, initPat)
 
     defaultConfig {
         applicationId = "com.uom.vvdmc.dr"

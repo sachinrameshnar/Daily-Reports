@@ -54,7 +54,6 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
@@ -994,9 +993,9 @@ fun DailyReportsApp(
                                 MenuSection.NONE -> when (currentDestination) {
                                     AppDestinations.DAILY_ENTRY,
                                     AppDestinations.ALL_RECORDS,
-                                    AppDestinations.PDF_BILLS -> AdminMenuCategory.REPORTS_BILLING
-                                    AppDestinations.STAFF_MASTER,
-                                    AppDestinations.ALLOWANCE -> AdminMenuCategory.STAFF_ALLOWANCES
+                                    AppDestinations.ALLOWANCE,
+                                    AppDestinations.PDF_BILLS,
+                                    AppDestinations.STAFF_MASTER -> AdminMenuCategory.REPORTS_BILLING
                                     AppDestinations.DUTY_SUMMARY -> null
                                 }
                             }
@@ -1018,7 +1017,9 @@ fun DailyReportsApp(
                         val reportDestinations = listOf(
                             AppDestinations.DAILY_ENTRY,
                             AppDestinations.ALL_RECORDS,
-                            AppDestinations.PDF_BILLS
+                            AppDestinations.ALLOWANCE,
+                            AppDestinations.PDF_BILLS,
+                            AppDestinations.STAFF_MASTER
                         )
                         val reportsActive = activeMenuSection == MenuSection.NONE &&
                             currentDestination in reportDestinations
@@ -1032,54 +1033,6 @@ fun DailyReportsApp(
                             onToggle = { toggleCategory(AdminMenuCategory.REPORTS_BILLING) }
                         ) {
                             reportDestinations.forEach { item ->
-                                val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
-                                NavigationDrawerItem(
-                                    label = {
-                                        Text(
-                                            text = item.label,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    selected = isSelected,
-                                    onClick = {
-                                        AppHaptics.trigger(context)
-                                        activeMenuSection = MenuSection.NONE
-                                        currentDestination = item
-                                        coroutineScope.launch { drawerState.close() }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(item.icon),
-                                            contentDescription = item.label,
-                                            tint = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    },
-                                    colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
-                                        selectedTextColor = navSelectedColor
-                                    ),
-                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                                )
-                            }
-                        }
-
-                        val staffDestinations = listOf(
-                            AppDestinations.STAFF_MASTER,
-                            AppDestinations.ALLOWANCE
-                        )
-                        val staffActive = activeMenuSection == MenuSection.NONE &&
-                            currentDestination in staffDestinations
-
-                        AdminDrawerCategory(
-                            title = AdminMenuCategory.STAFF_ALLOWANCES.title,
-                            icon = Icons.Default.Groups,
-                            expanded = AdminMenuCategory.STAFF_ALLOWANCES in expandedCategories,
-                            hasActiveChild = staffActive,
-                            accentColor = navSelectedColor,
-                            onToggle = { toggleCategory(AdminMenuCategory.STAFF_ALLOWANCES) }
-                        ) {
-                            staffDestinations.forEach { item ->
                                 val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
                                 NavigationDrawerItem(
                                     label = {
@@ -1828,7 +1781,6 @@ private fun AdminDrawerCategory(
 
 enum class AdminMenuCategory(val title: String) {
     REPORTS_BILLING("Reports & Billing"),
-    STAFF_ALLOWANCES("Staff & Allowances"),
     CLOUD_CONFIG("Cloud, Backup & Settings"),
     SYSTEM_MAINTENANCE("System & Maintenance"),
 }

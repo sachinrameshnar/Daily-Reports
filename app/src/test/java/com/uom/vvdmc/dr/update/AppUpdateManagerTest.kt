@@ -95,8 +95,29 @@ class AppUpdateManagerTest {
 
     @Test
     fun isNewerVersion_requiresStrictlyHigherVersion() {
-        assertFalse(AppUpdateManager.isNewerVersion("2.4", "2.4"))
-        assertFalse(AppUpdateManager.isNewerVersion("v2.4", "2.4"))
-        assertTrue(AppUpdateManager.isNewerVersion("2.5", "2.4"))
+        assertFalse(AppUpdateManager.isNewerVersion("1.0.0", "1.0.0"))
+        assertFalse(AppUpdateManager.isNewerVersion("v1.0.0", "1.0.0"))
+        assertTrue(AppUpdateManager.isNewerVersion("1.0.1", "1.0.0"))
+        assertTrue(AppUpdateManager.isNewerVersion("1.1.0", "1.0.9"))
+        assertTrue(AppUpdateManager.isNewerVersion("2.0.0", "1.9.9"))
+        assertFalse(AppUpdateManager.isNewerVersion("1.0.9", "1.1.0"))
+    }
+
+    @Test
+    fun deriveBuildCode_matchesMajorMinorPatchFormula() {
+        assertEquals(10000L, AppUpdateManager.deriveBuildCode("1.0.0"))
+        assertEquals(10001L, AppUpdateManager.deriveBuildCode("1.0.1"))
+        assertEquals(10100L, AppUpdateManager.deriveBuildCode("1.1.0"))
+        assertEquals(10203L, AppUpdateManager.deriveBuildCode("1.2.3"))
+        assertEquals(20000L, AppUpdateManager.deriveBuildCode("2.0.0"))
+        assertEquals(10000L, AppUpdateManager.deriveBuildCode("1.0"))
+    }
+
+    @Test
+    fun suggestNextVersionName_incrementsPatchAndRollsOverAt99() {
+        assertEquals("1.0.1", AppUpdateManager.suggestNextVersionName("1.0.0"))
+        assertEquals("1.2.4", AppUpdateManager.suggestNextVersionName("1.2.3"))
+        assertEquals("1.1.0", AppUpdateManager.suggestNextVersionName("1.0.99"))
+        assertEquals("2.0.0", AppUpdateManager.suggestNextVersionName("1.99.99"))
     }
 }
