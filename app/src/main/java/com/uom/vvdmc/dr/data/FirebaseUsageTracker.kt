@@ -191,6 +191,7 @@ object FirebaseUsageTracker {
                 "employee_photos" to "Employee Photos",
                 "reports" to "Daily Reports",
                 "monthly_schedules" to "Duty & Leave Schedules",
+                "holiday_special_leaves" to "Public Holidays & Special Leaves",
                 "staff" to "Staff Master",
                 "allowance_paid" to "Paid Allowance Records",
                 "allowance_alerts" to "Allowance Notifications"

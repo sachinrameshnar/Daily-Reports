@@ -103,6 +103,7 @@ fun PublicHolidaySpecialLeaveSection(
     val context = LocalContext.current
     val isAdmin = RoleAccessController.isAdminSession(context)
     val staffSyncVersion by FirestoreSyncManager.staffSyncVersion.collectAsState()
+    val holidayLeaveSyncVersion by FirestoreSyncManager.holidayLeaveSyncVersion.collectAsState()
     var storeVersion by remember { mutableIntStateOf(0) }
 
     val isDark = isAppDarkTheme()
@@ -132,7 +133,7 @@ fun PublicHolidaySpecialLeaveSection(
         }
     }
 
-    val yearOptions = remember(yearType, storeVersion) {
+    val yearOptions = remember(yearType, storeVersion, holidayLeaveSyncVersion) {
         PublicHolidayLeaveStore.getYearOptions(context, yearType)
     }
 
@@ -164,7 +165,7 @@ fun PublicHolidaySpecialLeaveSection(
         staffMembers.firstOrNull { it.id == selectedEmployeeId } ?: staffMembers.firstOrNull()
     }
 
-    val summary = remember(selectedYearKey, selectedMember, storeVersion) {
+    val summary = remember(selectedYearKey, selectedMember, storeVersion, holidayLeaveSyncVersion) {
         selectedMember?.let { member ->
             PublicHolidayLeaveStore.getEmployeeSummary(context, selectedYearKey, member)
         }

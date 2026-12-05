@@ -87,6 +87,13 @@ data class EmployeeHolidayLeaveSummary(
     val remainingSpecialLeaves: Int
 )
 
+data class YearHolidayLeaveData(
+    val yearKey: String,
+    val holidays: List<PublicHoliday>,
+    val phAvailedByEmployee: Map<String, Map<String, String>>,
+    val specialLeavesByEmployee: Map<String, Map<String, String>>
+)
+
 object PublicHolidayLeaveStore {
     const val PREFS_NAME = "public_holiday_leave_prefs"
     const val TOTAL_SPECIAL_LEAVES_PER_YEAR = 10
@@ -236,29 +243,35 @@ object PublicHolidayLeaveStore {
         context: Context,
         yearKey: String,
         name: String,
-        rawDate: String
+        rawDate: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<PublicHoliday> {
         val appContext = context.applicationContext
         if (!RoleAccessController.isAdminSession(appContext)) {
+            onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Admin access required."))
         }
         val cleanName = name.trim()
         if (cleanName.isBlank()) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("कृपया सुट्टीचे नाव टाका (Enter Holiday Name)."))
         }
         val normDate = normalizeDate(rawDate)
         if (!isValidDate(normDate)) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("कृपया वैध तारीख निवडा (Select Valid Date)."))
         }
 
-        synchronized(lock) {
+        val addedHoliday = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
             val existing = getPublicHolidays(appContext, yearKey).toMutableList()
             val duplicate = existing.firstOrNull {
                 it.date == normDate && it.name.equals(cleanName, ignoreCase = true)
             }
             if (duplicate != null) {
-                return Result.failure(IllegalArgumentException("ही सुट्टी ($cleanName - $normDate) आधीच नोंदवलेली आहे."))
+                return@synchronized null to Result.failure<PublicHoliday>(
+                    IllegalArgumentException("ही सुट्टी ($cleanName - $normDate) आधीच नोंदवलेली आहे.")
+                )
             }
 
             val holiday = PublicHoliday(
@@ -274,8 +287,14 @@ object PublicHolidayLeaveStore {
             sorted.forEach { arr.put(it.toJson()) }
             root.put(yearKey, arr)
             writeJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR, root)
-            return Result.success(holiday)
+            holiday to Result.success(holiday)
         }
+        if (addedHoliday.second.isSuccess) {
+            FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        } else {
+            onCloudResult?.invoke(false)
+        }
+        return addedHoliday.second
     }
 
     fun updatePublicHoliday(
@@ -283,33 +302,39 @@ object PublicHolidayLeaveStore {
         yearKey: String,
         holidayId: String,
         newName: String,
-        newRawDate: String
+        newRawDate: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<PublicHoliday> {
         val appContext = context.applicationContext
         if (!RoleAccessController.isAdminSession(appContext)) {
+            onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Admin access required."))
         }
         val cleanName = newName.trim()
         if (cleanName.isBlank()) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("कृपया सुट्टीचे नाव टाका (Enter Holiday Name)."))
         }
         val normDate = normalizeDate(newRawDate)
         if (!isValidDate(normDate)) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("कृपया वैध तारीख निवडा (Select Valid Date)."))
         }
 
-        synchronized(lock) {
+        val outcome = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
             val existing = getPublicHolidays(appContext, yearKey).toMutableList()
             val idx = existing.indexOfFirst { it.id == holidayId }
             if (idx < 0) {
-                return Result.failure(IllegalStateException("सुट्टी सापडली नाही."))
+                return@synchronized Result.failure<PublicHoliday>(IllegalStateException("सुट्टी सापडली नाही."))
             }
             val duplicate = existing.firstOrNull {
                 it.id != holidayId && it.date == normDate && it.name.equals(cleanName, ignoreCase = true)
             }
             if (duplicate != null) {
-                return Result.failure(IllegalArgumentException("ही सुट्टी ($cleanName - $normDate) आधीच नोंदवलेली आहे."))
+                return@synchronized Result.failure<PublicHoliday>(
+                    IllegalArgumentException("ही सुट्टी ($cleanName - $normDate) आधीच नोंदवलेली आहे.")
+                )
             }
             val updated = existing[idx].copy(
                 name = cleanName,
@@ -322,17 +347,25 @@ object PublicHolidayLeaveStore {
             sorted.forEach { arr.put(it.toJson()) }
             root.put(yearKey, arr)
             writeJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR, root)
-            return Result.success(updated)
+            Result.success(updated)
         }
+        if (outcome.isSuccess) {
+            FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        } else {
+            onCloudResult?.invoke(false)
+        }
+        return outcome
     }
 
     fun deletePublicHoliday(
         context: Context,
         yearKey: String,
-        holidayId: String
+        holidayId: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
         if (!RoleAccessController.isAdminSession(appContext)) {
+            onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Admin access required."))
         }
         synchronized(lock) {
@@ -360,8 +393,9 @@ object PublicHolidayLeaveStore {
             if (changed) {
                 writeJsonObject(appContext, KEY_PH_AVAILED_BY_YEAR_EMP, availedRoot)
             }
-            return Result.success(Unit)
         }
+        FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        return Result.success(Unit)
     }
 
     // --- Public Holiday Availed Date (Per Staff, Per Year) ---
@@ -391,26 +425,30 @@ object PublicHolidayLeaveStore {
         yearKey: String,
         employeeId: String,
         holidayId: String,
-        rawDate: String
+        rawDate: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
         if (!RoleAccessController.isAdminSession(appContext)) {
+            onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Admin access required."))
         }
         if (employeeId.isBlank() || holidayId.isBlank()) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("Invalid employee or holiday."))
         }
         val normDate = normalizeDate(rawDate)
         if (!isValidDate(normDate)) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("कृपया वैध तारीख निवडा."))
         }
 
-        synchronized(lock) {
+        val outcome = synchronized(lock) {
             // Check duplicate with other Public Holiday availed dates for this employee & year
             val currentPhMap = getHolidayAvailedDatesMap(appContext, yearKey, employeeId)
             val dupPh = currentPhMap.entries.firstOrNull { (hid, d) -> hid != holidayId && d == normDate }
             if (dupPh != null) {
-                return Result.failure(
+                return@synchronized Result.failure<Unit>(
                     IllegalArgumentException("ही तारीख ($normDate) आधीच दुसऱ्या Public Holiday रजेसाठी नोंदवली आहे.")
                 )
             }
@@ -418,7 +456,7 @@ object PublicHolidayLeaveStore {
             val currentSpecialMap = getSpecialLeaveDatesMapLocked(appContext, yearKey, employeeId)
             val dupSpecialSlot = currentSpecialMap.entries.firstOrNull { it.value == normDate }?.key
             if (dupSpecialSlot != null) {
-                return Result.failure(
+                return@synchronized Result.failure<Unit>(
                     IllegalArgumentException(
                         "ही तारीख ($normDate) आधीच Special Leave ${String.format(Locale.US, "%02d", dupSpecialSlot)} मध्ये नोंदवलेली आहे."
                     )
@@ -431,29 +469,44 @@ object PublicHolidayLeaveStore {
             empObj.put(holidayId, normDate)
             root.put(compositeKey, empObj)
             writeJsonObject(appContext, KEY_PH_AVAILED_BY_YEAR_EMP, root)
-            return Result.success(Unit)
+            Result.success(Unit)
         }
+        if (outcome.isSuccess) {
+            FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        } else {
+            onCloudResult?.invoke(false)
+        }
+        return outcome
     }
 
     fun clearHolidayAvailedDate(
         context: Context,
         yearKey: String,
         employeeId: String,
-        holidayId: String
+        holidayId: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
         if (!RoleAccessController.isAdminSession(appContext)) {
+            onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Admin access required."))
         }
-        synchronized(lock) {
+        val modified = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_PH_AVAILED_BY_YEAR_EMP)
             val compositeKey = "$yearKey|$employeeId"
-            val empObj = root.optJSONObject(compositeKey) ?: return Result.success(Unit)
+            val empObj = root.optJSONObject(compositeKey) ?: return@synchronized false
+            if (!empObj.has(holidayId)) return@synchronized false
             empObj.remove(holidayId)
             root.put(compositeKey, empObj)
             writeJsonObject(appContext, KEY_PH_AVAILED_BY_YEAR_EMP, root)
-            return Result.success(Unit)
+            true
         }
+        if (modified) {
+            FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        } else {
+            onCloudResult?.invoke(true)
+        }
+        return Result.success(Unit)
     }
 
     // --- Special Leave Management (01..10 Per Staff, Per Year) ---
@@ -487,21 +540,25 @@ object PublicHolidayLeaveStore {
         yearKey: String,
         employeeId: String,
         slotNumber: Int,
-        rawDate: String
+        rawDate: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
         if (!RoleAccessController.isAdminSession(appContext)) {
+            onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Admin access required."))
         }
         if (employeeId.isBlank() || slotNumber !in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("Invalid special leave slot."))
         }
         val normDate = normalizeDate(rawDate)
         if (!isValidDate(normDate)) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("कृपया वैध तारीख निवडा."))
         }
 
-        synchronized(lock) {
+        val outcome = synchronized(lock) {
             val existingSlots = getSpecialLeaveDatesMapLocked(appContext, yearKey, employeeId)
             val validation = validateSpecialLeaveDateEntry(
                 candidateDate = normDate,
@@ -510,7 +567,7 @@ object PublicHolidayLeaveStore {
                 existingPhAvailedDates = getHolidayAvailedDatesMap(appContext, yearKey, employeeId).values
             )
             if (validation.isFailure) {
-                return validation
+                return@synchronized validation
             }
 
             val root = readJsonObject(appContext, KEY_SPECIAL_LEAVE_BY_YEAR_EMP)
@@ -519,8 +576,14 @@ object PublicHolidayLeaveStore {
             empObj.put(slotNumber.toString(), normDate)
             root.put(compositeKey, empObj)
             writeJsonObject(appContext, KEY_SPECIAL_LEAVE_BY_YEAR_EMP, root)
-            return Result.success(Unit)
+            Result.success(Unit)
         }
+        if (outcome.isSuccess) {
+            FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        } else {
+            onCloudResult?.invoke(false)
+        }
+        return outcome
     }
 
     internal fun validateSpecialLeaveDateEntry(
@@ -554,24 +617,34 @@ object PublicHolidayLeaveStore {
         context: Context,
         yearKey: String,
         employeeId: String,
-        slotNumber: Int
+        slotNumber: Int,
+        onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
         if (!RoleAccessController.isAdminSession(appContext)) {
+            onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Admin access required."))
         }
         if (employeeId.isBlank() || slotNumber !in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR) {
+            onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("Invalid special leave slot."))
         }
-        synchronized(lock) {
+        val modified = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_SPECIAL_LEAVE_BY_YEAR_EMP)
             val compositeKey = "$yearKey|$employeeId"
-            val empObj = root.optJSONObject(compositeKey) ?: return Result.success(Unit)
+            val empObj = root.optJSONObject(compositeKey) ?: return@synchronized false
+            if (!empObj.has(slotNumber.toString())) return@synchronized false
             empObj.remove(slotNumber.toString())
             root.put(compositeKey, empObj)
             writeJsonObject(appContext, KEY_SPECIAL_LEAVE_BY_YEAR_EMP, root)
-            return Result.success(Unit)
+            true
         }
+        if (modified) {
+            FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        } else {
+            onCloudResult?.invoke(true)
+        }
+        return Result.success(Unit)
     }
 
     // --- Combined Summary for UI & PDF ---
@@ -605,6 +678,186 @@ object PublicHolidayLeaveStore {
             totalSpecialLeaves = TOTAL_SPECIAL_LEAVES_PER_YEAR,
             availedSpecialLeaves = availedCount,
             remainingSpecialLeaves = remainingCount
+        )
+    }
+
+    // --- Cloud Sync Snapshot & Restore Helpers ---
+
+    fun getAllStoredYearKeys(context: Context): Set<String> {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val keys = linkedSetOf<String>()
+            collectKeysFromJson(prefs.getString(KEY_HOLIDAYS_BY_YEAR, null)).forEach { keys.add(it) }
+            collectYearPrefixesFromCompositeJson(prefs.getString(KEY_PH_AVAILED_BY_YEAR_EMP, null)).forEach { keys.add(it) }
+            collectYearPrefixesFromCompositeJson(prefs.getString(KEY_SPECIAL_LEAVE_BY_YEAR_EMP, null)).forEach { keys.add(it) }
+            return keys.sortedBy { extractStartYear(it) }.toSet()
+        }
+    }
+
+    fun getYearHolidayLeaveData(context: Context, yearKey: String): YearHolidayLeaveData {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            return getYearHolidayLeaveDataLocked(appContext, yearKey)
+        }
+    }
+
+    fun getAllYearHolidayLeaveData(context: Context): List<YearHolidayLeaveData> {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            val keys = getAllStoredYearKeys(appContext)
+            return keys.map { getYearHolidayLeaveDataLocked(appContext, it) }
+        }
+    }
+
+    fun replaceAllFromCloud(context: Context, years: List<YearHolidayLeaveData>): Boolean {
+        val appContext = context.applicationContext
+        synchronized(lock) {
+            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val oldHolidaysJson = prefs.getString(KEY_HOLIDAYS_BY_YEAR, null)
+            val oldPhJson = prefs.getString(KEY_PH_AVAILED_BY_YEAR_EMP, null)
+            val oldSpJson = prefs.getString(KEY_SPECIAL_LEAVE_BY_YEAR_EMP, null)
+
+            val holidaysRoot = JSONObject()
+            val phRoot = JSONObject()
+            val spRoot = JSONObject()
+
+            val sortedYears = years
+                .filter { it.yearKey.isNotBlank() }
+                .distinctBy { it.yearKey }
+                .sortedBy { extractStartYear(it.yearKey) }
+
+            sortedYears.forEach { yearData ->
+                val yearKey = yearData.yearKey
+                val sortedHolidays = yearData.holidays
+                    .map { holiday ->
+                        val normDate = normalizeDate(holiday.date)
+                        holiday.copy(
+                            yearKey = yearKey,
+                            date = normDate,
+                            dayName = holiday.dayName.ifBlank { formatCombinedDayName(normDate) }
+                        )
+                    }
+                    .sortedWith(
+                        compareBy<PublicHoliday> { sortableDateKey(it.date) }
+                            .thenBy { it.name.lowercase(Locale.ROOT) }
+                            .thenBy { it.id }
+                    )
+                if (sortedHolidays.isNotEmpty()) {
+                    val arr = JSONArray()
+                    sortedHolidays.forEach { arr.put(it.toJson()) }
+                    holidaysRoot.put(yearKey, arr)
+                }
+
+                yearData.phAvailedByEmployee.entries
+                    .sortedBy { it.key }
+                    .forEach { (empId, holidayMap) ->
+                        if (empId.isBlank()) return@forEach
+                        val validEntries = holidayMap.entries
+                            .mapNotNull { (holidayId, rawDate) ->
+                                val normDate = normalizeDate(rawDate)
+                                if (holidayId.isNotBlank() && isValidDate(normDate)) {
+                                    holidayId to normDate
+                                } else {
+                                    null
+                                }
+                            }
+                            .sortedBy { it.first }
+                        if (validEntries.isNotEmpty()) {
+                            val empObj = JSONObject()
+                            validEntries.forEach { (hid, d) -> empObj.put(hid, d) }
+                            phRoot.put("$yearKey|$empId", empObj)
+                        }
+                    }
+
+                yearData.specialLeavesByEmployee.entries
+                    .sortedBy { it.key }
+                    .forEach { (empId, slotMap) ->
+                        if (empId.isBlank()) return@forEach
+                        val validEntries = slotMap.entries
+                            .mapNotNull { (slotKey, rawDate) ->
+                                val slotNum = slotKey.toIntOrNull()
+                                val normDate = normalizeDate(rawDate)
+                                if (slotNum != null && slotNum in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR && isValidDate(normDate)) {
+                                    slotNum to normDate
+                                } else {
+                                    null
+                                }
+                            }
+                            .sortedBy { it.first }
+                        if (validEntries.isNotEmpty()) {
+                            val empObj = JSONObject()
+                            validEntries.forEach { (slotNum, d) -> empObj.put(slotNum.toString(), d) }
+                            spRoot.put("$yearKey|$empId", empObj)
+                        }
+                    }
+            }
+
+            val newHolidaysJson = holidaysRoot.toString()
+            val newPhJson = phRoot.toString()
+            val newSpJson = spRoot.toString()
+
+            val changed = newHolidaysJson != (oldHolidaysJson ?: "{}") ||
+                newPhJson != (oldPhJson ?: "{}") ||
+                newSpJson != (oldSpJson ?: "{}")
+
+            if (changed) {
+                prefs.edit {
+                    putString(KEY_HOLIDAYS_BY_YEAR, newHolidaysJson)
+                    putString(KEY_PH_AVAILED_BY_YEAR_EMP, newPhJson)
+                    putString(KEY_SPECIAL_LEAVE_BY_YEAR_EMP, newSpJson)
+                }
+            }
+            return changed
+        }
+    }
+
+    private fun getYearHolidayLeaveDataLocked(context: Context, yearKey: String): YearHolidayLeaveData {
+        val holidays = getPublicHolidays(context, yearKey)
+        val prefix = "$yearKey|"
+
+        val phRoot = readJsonObject(context, KEY_PH_AVAILED_BY_YEAR_EMP)
+        val phByEmp = linkedMapOf<String, Map<String, String>>()
+        phRoot.keys().asSequence().filter { it.startsWith(prefix) }.sorted().forEach { compositeKey ->
+            val empId = compositeKey.removePrefix(prefix)
+            if (empId.isBlank()) return@forEach
+            val empObj = phRoot.optJSONObject(compositeKey) ?: return@forEach
+            val map = linkedMapOf<String, String>()
+            empObj.keys().asSequence().sorted().forEach { holidayId ->
+                val normDate = normalizeDate(empObj.optString(holidayId, ""))
+                if (holidayId.isNotBlank() && isValidDate(normDate)) {
+                    map[holidayId] = normDate
+                }
+            }
+            if (map.isNotEmpty()) {
+                phByEmp[empId] = map
+            }
+        }
+
+        val spRoot = readJsonObject(context, KEY_SPECIAL_LEAVE_BY_YEAR_EMP)
+        val spByEmp = linkedMapOf<String, Map<String, String>>()
+        spRoot.keys().asSequence().filter { it.startsWith(prefix) }.sorted().forEach { compositeKey ->
+            val empId = compositeKey.removePrefix(prefix)
+            if (empId.isBlank()) return@forEach
+            val empObj = spRoot.optJSONObject(compositeKey) ?: return@forEach
+            val map = linkedMapOf<String, String>()
+            empObj.keys().asSequence().sortedBy { it.toIntOrNull() ?: Int.MAX_VALUE }.forEach { slotKey ->
+                val slotNum = slotKey.toIntOrNull()
+                val normDate = normalizeDate(empObj.optString(slotKey, ""))
+                if (slotNum != null && slotNum in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR && isValidDate(normDate)) {
+                    map[slotNum.toString()] = normDate
+                }
+            }
+            if (map.isNotEmpty()) {
+                spByEmp[empId] = map
+            }
+        }
+
+        return YearHolidayLeaveData(
+            yearKey = yearKey,
+            holidays = holidays,
+            phAvailedByEmployee = phByEmp,
+            specialLeavesByEmployee = spByEmp
         )
     }
 

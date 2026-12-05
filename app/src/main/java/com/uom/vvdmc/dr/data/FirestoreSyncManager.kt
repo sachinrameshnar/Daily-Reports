@@ -49,6 +49,7 @@ data class CloudSyncStatus(
     val pendingReportsCount: Int = 0,
     val pendingStaffCount: Int = 0,
     val pendingSchedulesCount: Int = 0,
+    val pendingHolidayLeavesCount: Int = 0,
     val pendingAllowanceCount: Int = 0,
     val pendingSettingsCount: Int = 0,
     val pendingPhotosCount: Int = 0,
@@ -56,7 +57,7 @@ data class CloudSyncStatus(
 ) {
     val totalPendingCount: Int
         get() = pendingReportsCount + pendingStaffCount + pendingSchedulesCount +
-            pendingAllowanceCount + pendingSettingsCount + pendingPhotosCount
+            pendingHolidayLeavesCount + pendingAllowanceCount + pendingSettingsCount + pendingPhotosCount
 
     val isAllSynced: Boolean
         get() = totalPendingCount == 0 && !isSyncing
@@ -70,6 +71,7 @@ object FirestoreSyncManager {
     private const val COL_REPORTS = "reports"
     private const val COL_STAFF = "staff"
     private const val COL_SCHEDULES = "monthly_schedules"
+    private const val COL_HOLIDAY_LEAVES = "holiday_special_leaves"
     private const val COL_ALLOWANCE_PAID = "allowance_paid"
     private const val COL_ALLOWANCE_ALERTS = "allowance_alerts"
     private const val COL_APP_CONFIG = "app_config"
@@ -82,6 +84,7 @@ object FirestoreSyncManager {
     private const val KEY_KNOWN_CLOUD_REPORT_IDS = "known_cloud_report_ids"
     private const val KEY_KNOWN_CLOUD_STAFF_IDS = "known_cloud_staff_ids"
     private const val KEY_KNOWN_CLOUD_SCHEDULE_KEYS = "known_cloud_schedule_keys"
+    private const val KEY_KNOWN_CLOUD_HOLIDAY_YEAR_KEYS = "known_cloud_holiday_year_keys"
 
     // Persistent Offline Sync Queue Keys
     private const val KEY_PENDING_REPORT_UPSERTS = "pending_report_upserts"
@@ -90,6 +93,8 @@ object FirestoreSyncManager {
     private const val KEY_PENDING_STAFF_DELETES = "pending_staff_deletes"
     private const val KEY_PENDING_SCHEDULE_UPSERTS = "pending_schedule_upserts"
     private const val KEY_PENDING_SCHEDULE_DELETES = "pending_schedule_deletes"
+    private const val KEY_PENDING_HOLIDAY_YEAR_UPSERTS = "pending_holiday_year_upserts"
+    private const val KEY_PENDING_HOLIDAY_YEAR_DELETES = "pending_holiday_year_deletes"
     private const val KEY_PENDING_ALLOWANCE_PAID = "pending_allowance_paid"
     private const val KEY_PENDING_ALERT_UPSERTS = "pending_alert_upserts"
     private const val KEY_PENDING_ALERT_DELETES = "pending_alert_deletes"
@@ -116,6 +121,9 @@ object FirestoreSyncManager {
 
     private val _schedulesSyncVersion = MutableStateFlow(0)
     val schedulesSyncVersion: StateFlow<Int> = _schedulesSyncVersion.asStateFlow()
+
+    private val _holidayLeaveSyncVersion = MutableStateFlow(0)
+    val holidayLeaveSyncVersion: StateFlow<Int> = _holidayLeaveSyncVersion.asStateFlow()
 
     private val _allowancePaidSyncVersion = MutableStateFlow(0)
     val allowancePaidSyncVersion: StateFlow<Int> = _allowancePaidSyncVersion.asStateFlow()
@@ -173,6 +181,8 @@ object FirestoreSyncManager {
             remove(KEY_PENDING_STAFF_DELETES)
             remove(KEY_PENDING_SCHEDULE_UPSERTS)
             remove(KEY_PENDING_SCHEDULE_DELETES)
+            remove(KEY_PENDING_HOLIDAY_YEAR_UPSERTS)
+            remove(KEY_PENDING_HOLIDAY_YEAR_DELETES)
             remove(KEY_PENDING_ALLOWANCE_PAID)
             remove(KEY_PENDING_ALERT_UPSERTS)
             remove(KEY_PENDING_RATES)
@@ -271,6 +281,8 @@ object FirestoreSyncManager {
             val staffDeletes = prefs.getStringSet(KEY_PENDING_STAFF_DELETES, emptySet())?.size ?: 0
             val scheduleUpserts = prefs.getStringSet(KEY_PENDING_SCHEDULE_UPSERTS, emptySet())?.size ?: 0
             val scheduleDeletes = prefs.getStringSet(KEY_PENDING_SCHEDULE_DELETES, emptySet())?.size ?: 0
+            val holidayUpserts = prefs.getStringSet(KEY_PENDING_HOLIDAY_YEAR_UPSERTS, emptySet())?.size ?: 0
+            val holidayDeletes = prefs.getStringSet(KEY_PENDING_HOLIDAY_YEAR_DELETES, emptySet())?.size ?: 0
             val paidPending = prefs.getStringSet(KEY_PENDING_ALLOWANCE_PAID, emptySet())?.size ?: 0
             val alertUpserts = prefs.getStringSet(KEY_PENDING_ALERT_UPSERTS, emptySet())?.size ?: 0
             val alertDeletes = prefs.getStringSet(KEY_PENDING_ALERT_DELETES, emptySet())?.size ?: 0
@@ -295,6 +307,7 @@ object FirestoreSyncManager {
                 pendingReportsCount = pendingReportIds.size,
                 pendingStaffCount = staffUpserts + staffDeletes,
                 pendingSchedulesCount = scheduleUpserts + scheduleDeletes,
+                pendingHolidayLeavesCount = holidayUpserts + holidayDeletes,
                 pendingAllowanceCount = paidPending + alertUpserts + alertDeletes,
                 pendingSettingsCount = ratesPending + adminCredsPending + empPinsPending +
                     adminLogoutAllPending + empLogoutAllPending + githubPending + updatePushPending,
@@ -1185,6 +1198,96 @@ object FirestoreSyncManager {
                     _photosSyncVersion.value++
                 }
             }
+
+        // 8. Public Holidays & Special Leaves (Offline-safe 3-way merge)
+        listeners += firestore.collection(COL_HOLIDAY_LEAVES)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "Holiday/Special Leave listener error", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
+                trackQuerySnapshotRead(appContext, COL_HOLIDAY_LEAVES, snapshot)
+
+                val remoteYears = snapshot.documents.mapNotNull { doc ->
+                    val yearKey = (doc.getString("yearKey") ?: doc.id).trim()
+                    if (yearKey.isBlank()) return@mapNotNull null
+
+                    val rawHolidays = doc.get("holidays") as? List<*> ?: emptyList<Any>()
+                    val holidays = rawHolidays.mapNotNull { item ->
+                        val map = item as? Map<*, *> ?: return@mapNotNull null
+                        val id = (map["id"] as? String)?.trim().orEmpty()
+                        val name = (map["name"] as? String)?.trim().orEmpty()
+                        val rawDate = (map["date"] as? String)?.trim().orEmpty()
+                        val normDate = PublicHolidayLeaveStore.normalizeDate(rawDate)
+                        if (id.isBlank() || name.isBlank() || !PublicHolidayLeaveStore.isValidDate(normDate)) {
+                            return@mapNotNull null
+                        }
+                        val hYearKey = (map["yearKey"] as? String)?.trim()?.takeIf { it.isNotBlank() } ?: yearKey
+                        val dayName = (map["dayName"] as? String)?.trim()?.takeIf { it.isNotBlank() }
+                            ?: PublicHolidayLeaveStore.formatCombinedDayName(normDate)
+                        PublicHoliday(
+                            id = id,
+                            yearKey = hYearKey,
+                            name = name,
+                            date = normDate,
+                            dayName = dayName
+                        )
+                    }
+
+                    val phAvailed = parseNestedStringMap(doc.get("phAvailed"))
+                    val specialLeaves = parseNestedStringMap(doc.get("specialLeaves"))
+
+                    YearHolidayLeaveData(
+                        yearKey = yearKey,
+                        holidays = holidays,
+                        phAvailedByEmployee = phAvailed,
+                        specialLeavesByEmployee = specialLeaves
+                    )
+                }
+
+                val knownCloudKeys = getSyncSet(appContext, KEY_KNOWN_CLOUD_HOLIDAY_YEAR_KEYS)
+                val pendingUpserts = getSyncSet(appContext, KEY_PENDING_HOLIDAY_YEAR_UPSERTS)
+                val pendingDeletes = getSyncSet(appContext, KEY_PENDING_HOLIDAY_YEAR_DELETES)
+                val remoteByKey = remoteYears.associateBy { it.yearKey }
+
+                val localYears = PublicHolidayLeaveStore.getAllYearHolidayLeaveData(appContext)
+                val preservedLocal = localYears.filter { local ->
+                    isAdminSession() &&
+                        local.yearKey !in pendingDeletes && (
+                            local.yearKey in pendingUpserts ||
+                                (local.yearKey !in remoteByKey && local.yearKey !in knownCloudKeys)
+                            )
+                }
+
+                if (!snapshot.metadata.hasPendingWrites() && isAdminSession()) {
+                    val unqueued = localYears.filter {
+                        it.yearKey !in remoteByKey &&
+                            it.yearKey !in knownCloudKeys &&
+                            it.yearKey !in pendingDeletes &&
+                            it.yearKey !in pendingUpserts
+                    }
+                    unqueued.forEach { pushHolidayLeaveYearData(it) }
+                }
+
+                val preservedKeys = preservedLocal.map { it.yearKey }.toSet()
+                val acceptedRemote = remoteYears.filter {
+                    it.yearKey !in pendingDeletes && it.yearKey !in preservedKeys
+                }
+
+                val mergedYears = (acceptedRemote + preservedLocal)
+                    .distinctBy { it.yearKey }
+                    .sortedBy { PublicHolidayLeaveStore.extractStartYear(it.yearKey) }
+
+                if (PublicHolidayLeaveStore.replaceAllFromCloud(appContext, mergedYears)) {
+                    _holidayLeaveSyncVersion.value++
+                }
+
+                if (!snapshot.metadata.hasPendingWrites()) {
+                    setSyncSet(appContext, KEY_KNOWN_CLOUD_HOLIDAY_YEAR_KEYS, remoteByKey.keys)
+                }
+                refreshSyncStatus(appContext, markSyncedNow = true)
+            }
     }
 
     // --- Flush Offline Pending Queue When Online ---
@@ -1251,6 +1354,18 @@ object FirestoreSyncManager {
                         } else {
                             removeFromSyncSet(appContext, KEY_PENDING_SCHEDULE_UPSERTS, key)
                         }
+                    }
+                }
+
+                // 3b. Pending Public Holidays & Special Leaves (Admin only)
+                val pendingHolidayDeletes = getSyncSet(appContext, KEY_PENDING_HOLIDAY_YEAR_DELETES)
+                pendingHolidayDeletes.forEach { deleteHolidayLeaveYear(it) }
+
+                val pendingHolidayUpserts = getSyncSet(appContext, KEY_PENDING_HOLIDAY_YEAR_UPSERTS)
+                if (pendingHolidayUpserts.isNotEmpty()) {
+                    pendingHolidayUpserts.forEach { yearKey ->
+                        val yearData = PublicHolidayLeaveStore.getYearHolidayLeaveData(appContext, yearKey)
+                        pushHolidayLeaveYearData(yearData)
                     }
                 }
 
@@ -1591,6 +1706,96 @@ object FirestoreSyncManager {
                 }
                 .addOnFailureListener { e ->
                     Log.w(TAG, "Deferred deleteMonthlySchedule($monthYearKey) - queued for retry", e)
+                    refreshSyncStatus(appCtx, lastError = e.localizedMessage)
+                }
+        }
+    }
+
+    fun pushHolidayLeaveYear(
+        context: Context,
+        yearKey: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
+    ) {
+        val appContext = context.applicationContext
+        if (appCtx == null) appCtx = appContext
+        val cleanKey = yearKey.trim()
+        if (!isAdminSession() || cleanKey.isBlank()) {
+            onCloudResult?.invoke(false)
+            return
+        }
+        val snapshot = PublicHolidayLeaveStore.getYearHolidayLeaveData(appContext, cleanKey)
+        pushHolidayLeaveYearData(snapshot, onCloudResult = onCloudResult)
+    }
+
+    fun pushHolidayLeaveYearData(
+        yearData: YearHolidayLeaveData,
+        onCloudResult: ((Boolean) -> Unit)? = null
+    ) {
+        val cleanKey = yearData.yearKey.trim().replace("/", "-")
+        if (!isAdminSession() || cleanKey.isBlank()) {
+            onCloudResult?.invoke(false)
+            return
+        }
+        appCtx?.let { ctx ->
+            addToSyncSet(ctx, KEY_PENDING_HOLIDAY_YEAR_UPSERTS, cleanKey)
+            removeFromSyncSet(ctx, KEY_PENDING_HOLIDAY_YEAR_DELETES, cleanKey)
+        }
+        ensureAuth(
+            onFailure = { onCloudResult?.invoke(false) }
+        ) {
+            val holidaysList = yearData.holidays.map { holiday ->
+                mapOf(
+                    "id" to holiday.id,
+                    "yearKey" to cleanKey,
+                    "name" to holiday.name,
+                    "date" to holiday.date,
+                    "dayName" to holiday.dayName
+                )
+            }
+            val data = mapOf(
+                "yearKey" to cleanKey,
+                "holidays" to holidaysList,
+                "phAvailed" to yearData.phAvailedByEmployee,
+                "specialLeaves" to yearData.specialLeavesByEmployee,
+                "updatedAt" to System.currentTimeMillis()
+            )
+            db().collection(COL_HOLIDAY_LEAVES).document(cleanKey).set(data)
+                .addOnSuccessListener {
+                    trackDocumentWrite(COL_HOLIDAY_LEAVES, cleanKey, data)
+                    appCtx?.let { ctx ->
+                        removeFromSyncSet(ctx, KEY_PENDING_HOLIDAY_YEAR_UPSERTS, cleanKey)
+                        addToSyncSet(ctx, KEY_KNOWN_CLOUD_HOLIDAY_YEAR_KEYS, cleanKey)
+                        refreshSyncStatus(ctx, markSyncedNow = true)
+                    }
+                    onCloudResult?.invoke(true)
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Deferred pushHolidayLeaveYearData($cleanKey) - queued for retry", e)
+                    refreshSyncStatus(appCtx, lastError = e.localizedMessage)
+                    onCloudResult?.invoke(false)
+                }
+        }
+    }
+
+    fun deleteHolidayLeaveYear(yearKey: String) {
+        val cleanKey = yearKey.trim().replace("/", "-")
+        if (!isAdminSession() || cleanKey.isBlank()) return
+        appCtx?.let { ctx ->
+            addToSyncSet(ctx, KEY_PENDING_HOLIDAY_YEAR_DELETES, cleanKey)
+            removeFromSyncSet(ctx, KEY_PENDING_HOLIDAY_YEAR_UPSERTS, cleanKey)
+        }
+        ensureAuth {
+            db().collection(COL_HOLIDAY_LEAVES).document(cleanKey).delete()
+                .addOnSuccessListener {
+                    trackDocumentDelete()
+                    appCtx?.let { ctx ->
+                        removeFromSyncSet(ctx, KEY_PENDING_HOLIDAY_YEAR_DELETES, cleanKey)
+                        removeFromSyncSet(ctx, KEY_KNOWN_CLOUD_HOLIDAY_YEAR_KEYS, cleanKey)
+                        refreshSyncStatus(ctx, markSyncedNow = true)
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Deferred deleteHolidayLeaveYear($cleanKey) - queued for retry", e)
                     refreshSyncStatus(appCtx, lastError = e.localizedMessage)
                 }
         }
@@ -2199,6 +2404,11 @@ object FirestoreSyncManager {
             val staffPrefs = appContext.getSharedPreferences("staff_prefs", Context.MODE_PRIVATE)
             readLocalSchedules(staffPrefs).forEach { pushMonthlySchedule(it) }
 
+            // Public Holidays & Special Leaves
+            PublicHolidayLeaveStore.getAllYearHolidayLeaveData(appContext).forEach {
+                pushHolidayLeaveYearData(it)
+            }
+
             // Allowance Paid
             val paidPrefs = appContext.getSharedPreferences("allowance_paid_prefs", Context.MODE_PRIVATE)
             paidPrefs.all.forEach { (k, v) ->
@@ -2329,6 +2539,28 @@ object FirestoreSyncManager {
     private fun readStringList(value: Any?): List<String> {
         val raw = value as? List<*> ?: return emptyList()
         return raw.filterIsInstance<String>()
+    }
+
+    private fun parseNestedStringMap(value: Any?): Map<String, Map<String, String>> {
+        val outer = value as? Map<*, *> ?: return emptyMap()
+        val result = linkedMapOf<String, Map<String, String>>()
+        outer.forEach { (empKey, innerAny) ->
+            val empId = (empKey as? String)?.trim().orEmpty()
+            val innerMap = innerAny as? Map<*, *> ?: return@forEach
+            if (empId.isBlank()) return@forEach
+            val parsedInner = linkedMapOf<String, String>()
+            innerMap.forEach { (kAny, vAny) ->
+                val k = (kAny as? String)?.trim().orEmpty()
+                val v = (vAny as? String)?.trim().orEmpty()
+                if (k.isNotBlank() && v.isNotBlank()) {
+                    parsedInner[k] = v
+                }
+            }
+            if (parsedInner.isNotEmpty()) {
+                result[empId] = parsedInner
+            }
+        }
+        return result
     }
 
     private fun dateSortKey(dateStr: String): Int {

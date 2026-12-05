@@ -277,6 +277,9 @@ fun CloudSyncStatusDialog(
                         if (status.pendingSchedulesCount > 0) {
                             PendingCountRow("Monthly Schedules", status.pendingSchedulesCount, amberFg)
                         }
+                        if (status.pendingHolidayLeavesCount > 0) {
+                            PendingCountRow("Holidays & Special Leave", status.pendingHolidayLeavesCount, amberFg)
+                        }
                         if (status.pendingAllowanceCount > 0) {
                             PendingCountRow("Allowance & Alerts", status.pendingAllowanceCount, amberFg)
                         }
@@ -455,13 +458,15 @@ fun CloudSyncStatusCard(
                         value = "$totalStaff (${status.pendingStaffCount} pending)",
                         valueColor = if (status.pendingStaffCount == 0) greenFg else amberFg
                     )
-                    if (status.pendingSchedulesCount + status.pendingAllowanceCount +
-                        status.pendingSettingsCount + status.pendingPhotosCount > 0
+                    if (status.pendingSchedulesCount + status.pendingHolidayLeavesCount +
+                        status.pendingAllowanceCount + status.pendingSettingsCount +
+                        status.pendingPhotosCount > 0
                     ) {
-                        val otherPending = status.pendingSchedulesCount + status.pendingAllowanceCount +
-                            status.pendingSettingsCount + status.pendingPhotosCount
+                        val otherPending = status.pendingSchedulesCount + status.pendingHolidayLeavesCount +
+                            status.pendingAllowanceCount + status.pendingSettingsCount +
+                            status.pendingPhotosCount
                         SyncInfoRow(
-                            label = "Schedules / Allowance / Settings",
+                            label = "Schedules / Holidays / Settings",
                             value = "$otherPending pending",
                             valueColor = amberFg
                         )

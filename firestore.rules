@@ -63,6 +63,21 @@ rules_version = '2';
 //         - dateOverrides: map (<= 35 entries)
 //   - updatedAt: int (required, > 0)
 //
+// Collection: holiday_special_leaves
+// Document ID: {yearKey} (e.g. "2026" or "2026-27")
+// Fields:
+//   - yearKey: string (required, 4..20 chars, matches docId, immutable)
+//   - holidays: list<map> (required, <= 100 items)
+//       Each entry map:
+//         - id: string (1..100 chars)
+//         - yearKey: string (4..20 chars)
+//         - name: string (1..200 chars)
+//         - date: string (1..30 chars)
+//         - dayName: string (0..80 chars)
+//   - phAvailed: map (required, <= 100 employee entries)
+//   - specialLeaves: map (required, <= 100 employee entries)
+//   - updatedAt: int (required, > 0)
+//
 // Collection: allowance_paid
 // Document ID: {allowanceDocId} (SHA-256 prefix of key)
 // Fields:
@@ -302,6 +317,45 @@ service cloud.firestore {
       return list.size() <= idx || isValidScheduleSetting(list[idx]);
     }
 
+    function isValidPublicHolidayItem(entry) {
+      return entry is map &&
+        entry.keys().hasOnly(['id', 'yearKey', 'name', 'date', 'dayName']) &&
+        entry.keys().hasAll(['id', 'yearKey', 'name', 'date', 'dayName']) &&
+        validString(entry.id, 1, 100) &&
+        validString(entry.yearKey, 4, 20) &&
+        validString(entry.name, 1, 200) &&
+        validString(entry.date, 1, 30) &&
+        validString(entry.dayName, 0, 80);
+    }
+
+    function isValidPublicHolidayItemAt(list, idx) {
+      return list.size() <= idx || isValidPublicHolidayItem(list[idx]);
+    }
+
+    function isValidHolidaySpecialLeave(data, yearKey) {
+      return hasOnlyAllowedFields(['yearKey', 'holidays', 'phAvailed', 'specialLeaves', 'updatedAt']) &&
+        hasRequiredFields(['yearKey', 'holidays', 'phAvailed', 'specialLeaves', 'updatedAt']) &&
+        validString(data.yearKey, 4, 20) &&
+        data.yearKey == yearKey &&
+        data.holidays is list &&
+        data.holidays.size() <= 100 &&
+        isValidPublicHolidayItemAt(data.holidays, 0) &&
+        isValidPublicHolidayItemAt(data.holidays, 1) &&
+        isValidPublicHolidayItemAt(data.holidays, 2) &&
+        isValidPublicHolidayItemAt(data.holidays, 3) &&
+        isValidPublicHolidayItemAt(data.holidays, 4) &&
+        isValidPublicHolidayItemAt(data.holidays, 5) &&
+        isValidPublicHolidayItemAt(data.holidays, 6) &&
+        isValidPublicHolidayItemAt(data.holidays, 7) &&
+        isValidPublicHolidayItemAt(data.holidays, 8) &&
+        isValidPublicHolidayItemAt(data.holidays, 9) &&
+        data.phAvailed is map &&
+        data.phAvailed.size() <= 100 &&
+        data.specialLeaves is map &&
+        data.specialLeaves.size() <= 100 &&
+        isPositiveInt(data.updatedAt);
+    }
+
     // ===============================================================
     // Domain Validators (Used in BOTH create and update)
     // ===============================================================
@@ -495,6 +549,15 @@ service cloud.firestore {
       allow update: if isAdminUser() &&
         isValidMonthlySchedule(request.resource.data, monthYearKey) &&
         areImmutableFieldsUnchanged(['monthYearKey']);
+      allow delete: if isAdminUser();
+    }
+
+    match /holiday_special_leaves/{yearKey} {
+      allow read: if isAuthenticated();
+      allow create: if isAdminUser() && isValidHolidaySpecialLeave(request.resource.data, yearKey);
+      allow update: if isAdminUser() &&
+        isValidHolidaySpecialLeave(request.resource.data, yearKey) &&
+        areImmutableFieldsUnchanged(['yearKey']);
       allow delete: if isAdminUser();
     }
 
