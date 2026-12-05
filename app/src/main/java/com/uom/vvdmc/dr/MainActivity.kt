@@ -14,6 +14,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,12 +50,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
@@ -84,6 +95,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -820,161 +833,71 @@ fun DailyReportsApp(
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 10.dp)
                 ) {
-                    Text(
-                        text = "APP NAVIGATION & ACTIONS",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp,
-                        color = navSelectedColor,
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                    )
-
-                    visibleDestinations.forEach { item ->
-                        val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
-                        NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    text = item.label,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            selected = isSelected,
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                activeMenuSection = MenuSection.NONE
-                                currentDestination = item
-                                coroutineScope.launch { drawerState.close() }
-                            },
-                            icon = {
-                                Icon(
-                                    painter = painterResource(item.icon),
-                                    contentDescription = item.label,
-                                    tint = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
-                                selectedTextColor = navSelectedColor
-                            ),
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-                    }
-
-                    if (!isEmployeeMode) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    text = "Settings (Allowance & Cloud)",
-                                    fontWeight = if (activeMenuSection == MenuSection.SETTINGS) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            selected = activeMenuSection == MenuSection.SETTINGS,
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                activeMenuSection = MenuSection.SETTINGS
-                                coroutineScope.launch { drawerState.close() }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Settings",
-                                    tint = if (activeMenuSection == MenuSection.SETTINGS) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
-                                selectedTextColor = navSelectedColor
-                            ),
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-
-                        NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    text = "Backup & Restore",
-                                    fontWeight = if (activeMenuSection == MenuSection.BACKUP_RESTORE) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            selected = activeMenuSection == MenuSection.BACKUP_RESTORE,
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                activeMenuSection = MenuSection.BACKUP_RESTORE
-                                coroutineScope.launch { drawerState.close() }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.Backup,
-                                    contentDescription = "Backup & Restore",
-                                    tint = if (activeMenuSection == MenuSection.BACKUP_RESTORE) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
-                                selectedTextColor = navSelectedColor
-                            ),
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-                    }
-
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = "Cache Cleaner",
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        selected = false,
-                        onClick = {
-                            AppHaptics.trigger(context)
-                            coroutineScope.launch { drawerState.close() }
-                            showCacheCleanerDialog = true
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.CleaningServices,
-                                contentDescription = "Cache Cleaner",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-
-                    if (!isEmployeeMode && RoleAccessController.isAdminFlavor()) {
-                        NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    text = "Firebase Usage & Storage",
-                                    fontWeight = if (activeMenuSection == MenuSection.FIREBASE_USAGE) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            selected = activeMenuSection == MenuSection.FIREBASE_USAGE,
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                activeMenuSection = MenuSection.FIREBASE_USAGE
-                                coroutineScope.launch { drawerState.close() }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.CloudQueue,
-                                    contentDescription = "Firebase Usage & Storage",
-                                    tint = if (activeMenuSection == MenuSection.FIREBASE_USAGE) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
-                                selectedTextColor = navSelectedColor
-                            ),
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-                    }
-
                     if (isEmployeeMode) {
+                        Text(
+                            text = "APP NAVIGATION & ACTIONS",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = navSelectedColor,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                        )
+
+                        visibleDestinations.forEach { item ->
+                            val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        text = item.label,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                selected = isSelected,
+                                onClick = {
+                                    AppHaptics.trigger(context)
+                                    activeMenuSection = MenuSection.NONE
+                                    currentDestination = item
+                                    coroutineScope.launch { drawerState.close() }
+                                },
+                                icon = {
+                                    Icon(
+                                        painter = painterResource(item.icon),
+                                        contentDescription = item.label,
+                                        tint = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                },
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                    selectedTextColor = navSelectedColor
+                                ),
+                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                            )
+                        }
+
+                        NavigationDrawerItem(
+                            label = {
+                                Text(
+                                    text = "Cache Cleaner",
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            selected = false,
+                            onClick = {
+                                AppHaptics.trigger(context)
+                                coroutineScope.launch { drawerState.close() }
+                                showCacheCleanerDialog = true
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.CleaningServices,
+                                    contentDescription = "Cache Cleaner",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                        )
+
                         NavigationDrawerItem(
                             label = {
                                 Column {
@@ -1016,32 +939,339 @@ fun DailyReportsApp(
                             },
                             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                         )
-                    }
 
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = "App Update Check",
-                                fontWeight = FontWeight.Medium
-                            )
-                        },
-                        selected = false,
-                        onClick = {
+                        NavigationDrawerItem(
+                            label = {
+                                Text(
+                                    text = "App Update Check",
+                                    fontWeight = FontWeight.Medium
+                                )
+                            },
+                            selected = false,
+                            onClick = {
+                                AppHaptics.trigger(context)
+                                coroutineScope.launch { drawerState.close() }
+                                preloadedPushedUpdate = null
+                                activePushedAt = 0L
+                                showUpdateDialog = true
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = "App Update Check",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
+                        )
+                    } else {
+                        var expandedCategoriesKey by rememberSaveable {
+                            mutableStateOf(AdminMenuCategory.REPORTS_BILLING.name)
+                        }
+                        val expandedCategories = remember(expandedCategoriesKey) {
+                            expandedCategoriesKey.split(",")
+                                .mapNotNull { name ->
+                                    AdminMenuCategory.entries.firstOrNull { it.name == name }
+                                }
+                                .toSet()
+                        }
+                        val toggleCategory: (AdminMenuCategory) -> Unit = { category ->
                             AppHaptics.trigger(context)
-                            coroutineScope.launch { drawerState.close() }
-                            preloadedPushedUpdate = null
-                            activePushedAt = 0L
-                            showUpdateDialog = true
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = "App Update Check",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            val updated = if (category in expandedCategories) {
+                                expandedCategories - category
+                            } else {
+                                expandedCategories + category
+                            }
+                            expandedCategoriesKey = updated.joinToString(",") { it.name }
+                        }
+
+                        LaunchedEffect(activeMenuSection, currentDestination) {
+                            val activeCategory = when (activeMenuSection) {
+                                MenuSection.SETTINGS,
+                                MenuSection.BACKUP_RESTORE,
+                                MenuSection.FIREBASE_USAGE -> AdminMenuCategory.CLOUD_CONFIG
+                                MenuSection.PROFILE -> null
+                                MenuSection.NONE -> when (currentDestination) {
+                                    AppDestinations.DAILY_ENTRY,
+                                    AppDestinations.ALL_RECORDS,
+                                    AppDestinations.PDF_BILLS -> AdminMenuCategory.REPORTS_BILLING
+                                    AppDestinations.STAFF_MASTER,
+                                    AppDestinations.ALLOWANCE -> AdminMenuCategory.STAFF_ALLOWANCES
+                                    AppDestinations.DUTY_SUMMARY -> null
+                                }
+                            }
+                            if (activeCategory != null && activeCategory !in expandedCategories) {
+                                expandedCategoriesKey = (expandedCategories + activeCategory)
+                                    .joinToString(",") { it.name }
+                            }
+                        }
+
+                        Text(
+                            text = "ADMIN MENU",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.6.sp,
+                            color = navSelectedColor,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                        )
+
+                        val reportDestinations = listOf(
+                            AppDestinations.DAILY_ENTRY,
+                            AppDestinations.ALL_RECORDS,
+                            AppDestinations.PDF_BILLS
+                        )
+                        val reportsActive = activeMenuSection == MenuSection.NONE &&
+                            currentDestination in reportDestinations
+
+                        AdminDrawerCategory(
+                            title = AdminMenuCategory.REPORTS_BILLING.title,
+                            icon = Icons.Default.Description,
+                            expanded = AdminMenuCategory.REPORTS_BILLING in expandedCategories,
+                            hasActiveChild = reportsActive,
+                            accentColor = navSelectedColor,
+                            onToggle = { toggleCategory(AdminMenuCategory.REPORTS_BILLING) }
+                        ) {
+                            reportDestinations.forEach { item ->
+                                val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            text = item.label,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    selected = isSelected,
+                                    onClick = {
+                                        AppHaptics.trigger(context)
+                                        activeMenuSection = MenuSection.NONE
+                                        currentDestination = item
+                                        coroutineScope.launch { drawerState.close() }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(item.icon),
+                                            contentDescription = item.label,
+                                            tint = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    },
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                        selectedTextColor = navSelectedColor
+                                    ),
+                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                                )
+                            }
+                        }
+
+                        val staffDestinations = listOf(
+                            AppDestinations.STAFF_MASTER,
+                            AppDestinations.ALLOWANCE
+                        )
+                        val staffActive = activeMenuSection == MenuSection.NONE &&
+                            currentDestination in staffDestinations
+
+                        AdminDrawerCategory(
+                            title = AdminMenuCategory.STAFF_ALLOWANCES.title,
+                            icon = Icons.Default.Groups,
+                            expanded = AdminMenuCategory.STAFF_ALLOWANCES in expandedCategories,
+                            hasActiveChild = staffActive,
+                            accentColor = navSelectedColor,
+                            onToggle = { toggleCategory(AdminMenuCategory.STAFF_ALLOWANCES) }
+                        ) {
+                            staffDestinations.forEach { item ->
+                                val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            text = item.label,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    selected = isSelected,
+                                    onClick = {
+                                        AppHaptics.trigger(context)
+                                        activeMenuSection = MenuSection.NONE
+                                        currentDestination = item
+                                        coroutineScope.launch { drawerState.close() }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(item.icon),
+                                            contentDescription = item.label,
+                                            tint = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    },
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                        selectedTextColor = navSelectedColor
+                                    ),
+                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                                )
+                            }
+                        }
+
+                        val cloudConfigActive = activeMenuSection == MenuSection.SETTINGS ||
+                            activeMenuSection == MenuSection.BACKUP_RESTORE ||
+                            activeMenuSection == MenuSection.FIREBASE_USAGE
+
+                        AdminDrawerCategory(
+                            title = AdminMenuCategory.CLOUD_CONFIG.title,
+                            icon = Icons.Default.Tune,
+                            expanded = AdminMenuCategory.CLOUD_CONFIG in expandedCategories,
+                            hasActiveChild = cloudConfigActive,
+                            accentColor = navSelectedColor,
+                            onToggle = { toggleCategory(AdminMenuCategory.CLOUD_CONFIG) }
+                        ) {
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        text = "Settings (Allowance & Cloud)",
+                                        fontWeight = if (activeMenuSection == MenuSection.SETTINGS) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                selected = activeMenuSection == MenuSection.SETTINGS,
+                                onClick = {
+                                    AppHaptics.trigger(context)
+                                    activeMenuSection = MenuSection.SETTINGS
+                                    coroutineScope.launch { drawerState.close() }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = "Settings",
+                                        tint = if (activeMenuSection == MenuSection.SETTINGS) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                },
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                    selectedTextColor = navSelectedColor
+                                ),
+                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
                             )
-                        },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
+
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        text = "Backup & Restore",
+                                        fontWeight = if (activeMenuSection == MenuSection.BACKUP_RESTORE) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                },
+                                selected = activeMenuSection == MenuSection.BACKUP_RESTORE,
+                                onClick = {
+                                    AppHaptics.trigger(context)
+                                    activeMenuSection = MenuSection.BACKUP_RESTORE
+                                    coroutineScope.launch { drawerState.close() }
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Backup,
+                                        contentDescription = "Backup & Restore",
+                                        tint = if (activeMenuSection == MenuSection.BACKUP_RESTORE) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                },
+                                colors = NavigationDrawerItemDefaults.colors(
+                                    selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                    selectedTextColor = navSelectedColor
+                                ),
+                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                            )
+
+                            if (RoleAccessController.isAdminFlavor()) {
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            text = "Firebase Usage & Storage",
+                                            fontWeight = if (activeMenuSection == MenuSection.FIREBASE_USAGE) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    selected = activeMenuSection == MenuSection.FIREBASE_USAGE,
+                                    onClick = {
+                                        AppHaptics.trigger(context)
+                                        activeMenuSection = MenuSection.FIREBASE_USAGE
+                                        coroutineScope.launch { drawerState.close() }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Default.CloudQueue,
+                                            contentDescription = "Firebase Usage & Storage",
+                                            tint = if (activeMenuSection == MenuSection.FIREBASE_USAGE) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    },
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                        selectedTextColor = navSelectedColor
+                                    ),
+                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                                )
+                            }
+                        }
+
+                        val maintenanceActive = showCacheCleanerDialog || showUpdateDialog
+
+                        AdminDrawerCategory(
+                            title = AdminMenuCategory.SYSTEM_MAINTENANCE.title,
+                            icon = Icons.Default.Build,
+                            expanded = AdminMenuCategory.SYSTEM_MAINTENANCE in expandedCategories,
+                            hasActiveChild = maintenanceActive,
+                            accentColor = navSelectedColor,
+                            onToggle = { toggleCategory(AdminMenuCategory.SYSTEM_MAINTENANCE) }
+                        ) {
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        text = "Cache Cleaner",
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                selected = false,
+                                onClick = {
+                                    AppHaptics.trigger(context)
+                                    coroutineScope.launch { drawerState.close() }
+                                    showCacheCleanerDialog = true
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.CleaningServices,
+                                        contentDescription = "Cache Cleaner",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                },
+                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                            )
+
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        text = "App Update Check",
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                },
+                                selected = false,
+                                onClick = {
+                                    AppHaptics.trigger(context)
+                                    coroutineScope.launch { drawerState.close() }
+                                    preloadedPushedUpdate = null
+                                    activePushedAt = 0L
+                                    showUpdateDialog = true
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = Icons.Default.SystemUpdate,
+                                        contentDescription = "App Update Check",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                },
+                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                            )
+                        }
+                    }
 
                     HorizontalDivider(
                         modifier = Modifier.padding(vertical = 10.dp, horizontal = 16.dp),
@@ -1501,6 +1731,106 @@ fun DailyReportsApp(
         )
     }
     }
+}
+
+@Composable
+private fun AdminDrawerCategory(
+    title: String,
+    icon: ImageVector,
+    expanded: Boolean,
+    hasActiveChild: Boolean,
+    accentColor: Color,
+    onToggle: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val arrowRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "drawer_category_arrow"
+    )
+    val headerBg = when {
+        hasActiveChild && !expanded -> accentColor.copy(alpha = 0.12f)
+        expanded -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        else -> Color.Transparent
+    }
+    val headerTint = if (hasActiveChild || expanded) {
+        accentColor
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 3.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onToggle),
+            shape = RoundedCornerShape(14.dp),
+            color = headerBg
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = headerTint,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    fontWeight = if (hasActiveChild || expanded) FontWeight.Bold else FontWeight.SemiBold,
+                    color = if (hasActiveChild) accentColor else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (hasActiveChild && !expanded) {
+                    Surface(
+                        modifier = Modifier
+                            .padding(end = 6.dp)
+                            .size(7.dp),
+                        shape = CircleShape,
+                        color = accentColor
+                    ) {}
+                }
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
+                    tint = headerTint,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = arrowRotation }
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp)
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+enum class AdminMenuCategory(val title: String) {
+    REPORTS_BILLING("Reports & Billing"),
+    STAFF_ALLOWANCES("Staff & Allowances"),
+    CLOUD_CONFIG("Cloud, Backup & Settings"),
+    SYSTEM_MAINTENANCE("System & Maintenance"),
 }
 
 enum class MenuSection {
