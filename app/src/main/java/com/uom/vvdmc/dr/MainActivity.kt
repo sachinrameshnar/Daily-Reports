@@ -1005,15 +1005,6 @@ fun DailyReportsApp(
                             }
                         }
 
-                        Text(
-                            text = "ADMIN MENU",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            color = navSelectedColor,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                        )
-
                         val reportDestinations = listOf(
                             AppDestinations.DAILY_ENTRY,
                             AppDestinations.ALL_RECORDS,
@@ -1064,6 +1055,11 @@ fun DailyReportsApp(
                                 )
                             }
                         }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
 
                         val cloudConfigActive = activeMenuSection == MenuSection.SETTINGS ||
                             activeMenuSection == MenuSection.BACKUP_RESTORE ||
@@ -1163,6 +1159,11 @@ fun DailyReportsApp(
                                 )
                             }
                         }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
 
                         val maintenanceActive = showCacheCleanerDialog || showUpdateDialog
 

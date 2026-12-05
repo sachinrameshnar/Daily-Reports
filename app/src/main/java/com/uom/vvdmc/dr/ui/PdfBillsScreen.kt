@@ -32,7 +32,9 @@ import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Schedule
@@ -80,8 +82,11 @@ import com.uom.vvdmc.dr.data.AllowanceRateStore
 import com.uom.vvdmc.dr.data.DateRateOverride
 import com.uom.vvdmc.dr.data.EmployeeNameMapper
 import com.uom.vvdmc.dr.data.FirestoreSyncManager
+import com.uom.vvdmc.dr.data.PublicHolidayLeaveStore
 import com.uom.vvdmc.dr.data.StaffRepository
+import com.uom.vvdmc.dr.data.YearPeriodType
 import com.uom.vvdmc.dr.model.DailyReport
+import com.uom.vvdmc.dr.model.StaffMember
 import com.uom.vvdmc.dr.pdf.PdfGeneratorService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -99,6 +104,7 @@ private enum class PdfBillSection(
     DAILY_REPORTS("Daily Report", Icons.Outlined.Description),
     OT_ALLOWANCE("OT Allowance", Icons.Outlined.Schedule),
     FOOD_ALLOWANCE("Food Allowance", Icons.Default.Restaurant),
+    HOLIDAY_SPECIAL_LEAVE("Holiday & Leave", Icons.Default.EventAvailable),
     YEARLY_ALLOWANCE("Yearly Paid", Icons.AutoMirrored.Outlined.ReceiptLong)
 }
 
@@ -122,7 +128,25 @@ fun PdfBillsScreen(
     dateRateOverrides: Map<String, List<DateRateOverride>> = emptyMap()
 ) {
     val context = LocalContext.current
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { PdfBillSection.entries.size })
+    val visibleSections = remember(lockedEmployeeName) {
+        if (lockedEmployeeName != null) {
+            listOf(
+                PdfBillSection.DAILY_REPORTS,
+                PdfBillSection.OT_ALLOWANCE,
+                PdfBillSection.FOOD_ALLOWANCE,
+                PdfBillSection.HOLIDAY_SPECIAL_LEAVE,
+                PdfBillSection.YEARLY_ALLOWANCE
+            )
+        } else {
+            listOf(
+                PdfBillSection.DAILY_REPORTS,
+                PdfBillSection.OT_ALLOWANCE,
+                PdfBillSection.FOOD_ALLOWANCE,
+                PdfBillSection.YEARLY_ALLOWANCE
+            )
+        }
+    }
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleSections.size })
     val coroutineScope = rememberCoroutineScope()
 
     val isDark = isAppDarkTheme()
@@ -140,6 +164,7 @@ fun PdfBillsScreen(
 
     val staffSyncVersion by FirestoreSyncManager.staffSyncVersion.collectAsState()
     val photosSyncVersion by FirestoreSyncManager.photosSyncVersion.collectAsState()
+    val holidayLeaveSyncVersion by FirestoreSyncManager.holidayLeaveSyncVersion.collectAsState()
     val activeStaffList = remember(reports, staffSyncVersion) { staffRepository.getStaffList() }
     val allStaffMembers = remember(reports, staffSyncVersion) { staffRepository.getStaffMembers() }
     var empPhotosById by remember { mutableStateOf<Map<String, ImageBitmap?>>(emptyMap()) }
@@ -238,6 +263,60 @@ fun PdfBillsScreen(
         }
     }
 
+    val lockedStaffMember = remember(allStaffMembers, normalizedLockedEmployee) {
+        if (normalizedLockedEmployee.isNullOrBlank()) {
+            null
+        } else {
+            allStaffMembers.firstOrNull {
+                EmployeeNameMapper.matchesSamePerson(it.fullName, normalizedLockedEmployee)
+            } ?: StaffMember(
+                id = normalizedLockedEmployee,
+                fullName = normalizedLockedEmployee,
+                employeeNo = ""
+            )
+        }
+    }
+
+    var holidayYearTypeName by rememberSaveable { mutableStateOf(YearPeriodType.CALENDAR.name) }
+    val holidayYearType = remember(holidayYearTypeName) {
+        try {
+            YearPeriodType.valueOf(holidayYearTypeName)
+        } catch (_: Exception) {
+            YearPeriodType.CALENDAR
+        }
+    }
+    val holidayYearOptions = remember(holidayYearType, holidayLeaveSyncVersion) {
+        PublicHolidayLeaveStore.getYearOptions(context, holidayYearType)
+    }
+    var selectedHolidayYearKey by rememberSaveable {
+        mutableStateOf("AUTO")
+    }
+    var holidayYearDropdownExpanded by remember { mutableStateOf(false) }
+
+    val holidayYearsForDisplay = remember(
+        holidayYearOptions,
+        holidayYearType,
+        selectedMonthKey,
+        selectedHolidayYearKey
+    ) {
+        if (selectedHolidayYearKey != "AUTO" && selectedHolidayYearKey in holidayYearOptions) {
+            listOf(selectedHolidayYearKey)
+        } else if (selectedMonthKey == "ALL") {
+            holidayYearOptions.sortedByDescending { PublicHolidayLeaveStore.extractStartYear(it) }
+        } else {
+            val parts = normalizeDigits(selectedMonthKey).split("-")
+            val selectedMonth = parts.getOrNull(0)?.toIntOrNull() ?: LocalDate.now().monthValue
+            val selectedYear = parts.getOrNull(1)?.toIntOrNull() ?: LocalDate.now().year
+            val targetKey = if (holidayYearType == YearPeriodType.ACADEMIC) {
+                val academicStart = if (selectedMonth < 6) selectedYear - 1 else selectedYear
+                PublicHolidayLeaveStore.formatAcademicYearKey(academicStart)
+            } else {
+                PublicHolidayLeaveStore.formatCalendarYearKey(selectedYear)
+            }
+            listOf(targetKey)
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -290,15 +369,19 @@ fun PdfBillsScreen(
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
         )
 
-        // 4 Independent Rounded Tiles (Daily Report | OT Allowance | Food Allowance | Yearly Paid)
+        // Independent Rounded Tiles (Daily Report | OT Allowance | Food Allowance | [Holiday & Leave] | Yearly Paid)
+        val hasFiveTiles = visibleSections.size > 4
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Max)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(
+                    horizontal = if (hasFiveTiles) 12.dp else 16.dp,
+                    vertical = 12.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (hasFiveTiles) 6.dp else 8.dp)
         ) {
-            PdfBillSection.entries.forEachIndexed { index, section ->
+            visibleSections.forEachIndexed { index, section ->
                 val isSelected = pagerState.currentPage == index
                 val selectedTileBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
                 val unselectedTileBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFECEFF4)
@@ -321,7 +404,10 @@ fun PdfBillsScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
+                            .padding(
+                                vertical = 10.dp,
+                                horizontal = if (hasFiveTiles) 3.dp else 4.dp
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
                     ) {
@@ -329,13 +415,13 @@ fun PdfBillsScreen(
                             imageVector = section.icon,
                             contentDescription = section.title,
                             tint = contentColor,
-                            modifier = Modifier.size(21.dp)
+                            modifier = Modifier.size(if (hasFiveTiles) 19.dp else 21.dp)
                         )
                         Text(
                             text = section.title,
                             color = contentColor,
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
+                            fontSize = if (hasFiveTiles) 10.sp else 11.sp,
+                            lineHeight = if (hasFiveTiles) 12.sp else 13.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
@@ -352,11 +438,11 @@ fun PdfBillsScreen(
                 .fillMaxWidth()
                 .weight(1f)
         ) { pageIndex ->
-            val section = PdfBillSection.entries[pageIndex]
-            val hasItemsForSection = if (section == PdfBillSection.YEARLY_ALLOWANCE) {
-                reports.isNotEmpty() && yearlyReportYears.isNotEmpty()
-            } else {
-                filteredMonthlyGroups.isNotEmpty()
+            val section = visibleSections[pageIndex]
+            val hasItemsForSection = when (section) {
+                PdfBillSection.YEARLY_ALLOWANCE -> reports.isNotEmpty() && yearlyReportYears.isNotEmpty()
+                PdfBillSection.HOLIDAY_SPECIAL_LEAVE -> lockedStaffMember != null && holidayYearsForDisplay.isNotEmpty()
+                else -> filteredMonthlyGroups.isNotEmpty()
             }
 
             if (!hasItemsForSection) {
@@ -438,7 +524,64 @@ fun PdfBillsScreen(
                         }
                     }
 
-                    if (section == PdfBillSection.YEARLY_ALLOWANCE) {
+                    if (section == PdfBillSection.HOLIDAY_SPECIAL_LEAVE && lockedStaffMember != null) {
+                        item(key = "${section.name}_year_mode_card") {
+                            HolidayYearModeSelectorCard(
+                                selectedType = holidayYearType,
+                                selectedYearKey = selectedHolidayYearKey,
+                                yearOptions = holidayYearOptions,
+                                dropdownExpanded = holidayYearDropdownExpanded,
+                                onDropdownExpandChange = { holidayYearDropdownExpanded = it },
+                                onSelectType = { newType ->
+                                    holidayYearTypeName = newType.name
+                                    selectedHolidayYearKey = "AUTO"
+                                },
+                                onSelectYearKey = { key ->
+                                    selectedHolidayYearKey = key
+                                    holidayYearDropdownExpanded = false
+                                },
+                                accentBlue = selectorAccentBlue,
+                                cardBorderColor = cardBorderColor
+                            )
+                        }
+                        items(holidayYearsForDisplay, key = { "${section.name}_holiday_$it" }) { yearKey ->
+                            val summary = remember(yearKey, lockedStaffMember, holidayLeaveSyncVersion) {
+                                PublicHolidayLeaveStore.getEmployeeSummary(context, yearKey, lockedStaffMember)
+                            }
+                            val phAvailed = summary.holidays.count { it.isAvailed }
+                            val yearLabel = if (PublicHolidayLeaveStore.detectYearType(yearKey) == YearPeriodType.ACADEMIC) {
+                                "Academic Year $yearKey"
+                            } else {
+                                "Calendar Year $yearKey"
+                            }
+                            MonthlyPdfBillCard(
+                                monthTitle = yearLabel,
+                                summaryBadge = "PH $phAvailed/${summary.holidays.size} · SL ${summary.availedSpecialLeaves}/${summary.totalSpecialLeaves}",
+                                cardTitle = "Public Holiday & Special Leave",
+                                cardSubtitle = "${EmployeeNameMapper.toEnglishDisplayName(summary.employeeName)} · ${summary.remainingSpecialLeaves} SL Remaining",
+                                leadingIcon = Icons.Default.EventAvailable,
+                                leadingTint = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100),
+                                onViewPdf = {
+                                    PdfGeneratorService.generateAndOpenPublicHolidaySpecialLeavePdf(
+                                        context = context,
+                                        summary = summary
+                                    )
+                                },
+                                onSharePdf = {
+                                    PdfGeneratorService.generateAndSharePublicHolidaySpecialLeavePdf(
+                                        context = context,
+                                        summary = summary
+                                    )
+                                },
+                                onDownloadPdf = {
+                                    PdfGeneratorService.generateAndDownloadPublicHolidaySpecialLeavePdf(
+                                        context = context,
+                                        summary = summary
+                                    )
+                                }
+                            )
+                        }
+                    } else if (section == PdfBillSection.YEARLY_ALLOWANCE) {
                         items(yearlyReportYears, key = { "${section.name}_yearly_$it" }) { year ->
                             MonthlyPdfBillCard(
                                 monthTitle = "Yearly Report $year",
@@ -607,6 +750,159 @@ fun PdfBillsScreen(
                                 else -> Unit
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HolidayYearModeSelectorCard(
+    selectedType: YearPeriodType,
+    selectedYearKey: String,
+    yearOptions: List<String>,
+    dropdownExpanded: Boolean,
+    onDropdownExpandChange: (Boolean) -> Unit,
+    onSelectType: (YearPeriodType) -> Unit,
+    onSelectYearKey: (String) -> Unit,
+    accentBlue: Color,
+    cardBorderColor: Color
+) {
+    val context = LocalContext.current
+    val isDark = isAppDarkTheme()
+    val pillBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEDF2F8)
+    val selectedPillBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, cardBorderColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = pillBg
+            ) {
+                Row(modifier = Modifier.padding(3.dp)) {
+                    YearPeriodType.entries.forEach { mode ->
+                        val isSelected = mode == selectedType
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    onSelectType(mode)
+                                },
+                            shape = RoundedCornerShape(50),
+                            color = if (isSelected) selectedPillBg else Color.Transparent
+                        ) {
+                            Text(
+                                text = if (mode == YearPeriodType.CALENDAR) "Calendar" else "Academic",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box {
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            AppHaptics.trigger(context)
+                            onDropdownExpandChange(true)
+                        },
+                    shape = RoundedCornerShape(10.dp),
+                    color = pillBg
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (selectedYearKey == "AUTO") "Auto Year" else selectedYearKey,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentBlue
+                        )
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Select Year",
+                            tint = accentBlue,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                DropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { onDropdownExpandChange(false) }
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Auto (Month Synced)",
+                                fontWeight = if (selectedYearKey == "AUTO") FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        trailingIcon = if (selectedYearKey == "AUTO") {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = accentBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            onSelectYearKey("AUTO")
+                        }
+                    )
+                    HorizontalDivider()
+                    yearOptions.sortedByDescending { PublicHolidayLeaveStore.extractStartYear(it) }.forEach { yr ->
+                        val isSelected = yr == selectedYearKey
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = yr,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = accentBlue,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                AppHaptics.trigger(context)
+                                onSelectYearKey(yr)
+                            }
+                        )
                     }
                 }
             }
