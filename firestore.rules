@@ -134,6 +134,25 @@ rules_version = '2';
 //   - employeeId: string (optional when role == 'employee')
 //   - updatedAt: int (required, > 0)
 //
+// Collection: app_clients
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required, 1..128 chars, matches docId, immutable)
+//   - role: string in ['admin', 'employee', 'none']
+//   - flavor: string in ['admin', 'employee']
+//   - employeeId: string (required, 0..80 chars)
+//   - employeeName: string (required, 0..150 chars)
+//   - appVersionName: string (required, 1..40 chars)
+//   - appVersionCode: int (required, >= 0)
+//   - deviceModel: string (required, 1..120 chars)
+//   - androidVersion: string (required, 1..40 chars)
+//   - isLoggedIn: bool (required)
+//   - notificationsEnabled: bool (required)
+//   - batteryUnrestricted: bool (required)
+//   - lastActiveAt: int (required, > 0)
+//   - updatedAt: int (required, > 0)
+//   - forceLogoutAt: int (optional, >= 0, Admin-updatable)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -505,6 +524,57 @@ service cloud.firestore {
         isPositiveInt(data.updatedAt);
     }
 
+    function isValidAppClientFields(data, userId) {
+      return hasOnlyAllowedFields([
+          'uid', 'role', 'flavor', 'employeeId', 'employeeName',
+          'appVersionName', 'appVersionCode', 'deviceModel', 'androidVersion',
+          'isLoggedIn', 'notificationsEnabled', 'batteryUnrestricted',
+          'lastActiveAt', 'updatedAt', 'forceLogoutAt'
+        ]) &&
+        hasRequiredFields([
+          'uid', 'role', 'flavor', 'employeeId', 'employeeName',
+          'appVersionName', 'appVersionCode', 'deviceModel', 'androidVersion',
+          'isLoggedIn', 'notificationsEnabled', 'batteryUnrestricted',
+          'lastActiveAt', 'updatedAt'
+        ]) &&
+        validString(data.uid, 1, 128) &&
+        data.uid == userId &&
+        data.role in ['admin', 'employee', 'none'] &&
+        data.flavor in ['admin', 'employee'] &&
+        validString(data.employeeId, 0, 80) &&
+        validString(data.employeeName, 0, 150) &&
+        validString(data.appVersionName, 1, 40) &&
+        data.appVersionCode is int &&
+        data.appVersionCode >= 0 &&
+        validString(data.deviceModel, 1, 120) &&
+        validString(data.androidVersion, 1, 40) &&
+        data.isLoggedIn is bool &&
+        data.notificationsEnabled is bool &&
+        data.batteryUnrestricted is bool &&
+        isPositiveInt(data.lastActiveAt) &&
+        isPositiveInt(data.updatedAt) &&
+        (!('forceLogoutAt' in data) || (data.forceLogoutAt is int && data.forceLogoutAt >= 0));
+    }
+
+    function isValidAppClientCreate(data, userId) {
+      return isValidAppClientFields(data, userId) &&
+        (!('forceLogoutAt' in data) || data.forceLogoutAt == 0);
+    }
+
+    function isValidAppClientOwnerUpdate(data, userId) {
+      return isValidAppClientFields(data, userId) &&
+        areImmutableFieldsUnchanged(['uid', 'forceLogoutAt']);
+    }
+
+    function isValidAppClientAdminUpdate() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return changed.hasOnly(['forceLogoutAt', 'updatedAt']) &&
+        'forceLogoutAt' in request.resource.data &&
+        request.resource.data.forceLogoutAt is int &&
+        request.resource.data.forceLogoutAt >= 0 &&
+        isPositiveInt(request.resource.data.updatedAt);
+    }
+
     // ===============================================================
     // Collection Rules (Role-Based Access Control)
     // ===============================================================
@@ -513,6 +583,14 @@ service cloud.firestore {
       allow read: if isOwner(userId);
       allow create, update: if isOwner(userId) && isValidDeviceSession(request.resource.data, userId);
       allow delete: if isOwner(userId);
+    }
+
+    match /app_clients/{userId} {
+      allow read: if isAdminUser() || isOwner(userId);
+      allow create: if isOwner(userId) && isValidAppClientCreate(request.resource.data, userId);
+      allow update: if (isOwner(userId) && isValidAppClientOwnerUpdate(request.resource.data, userId)) ||
+        (isAdminUser() && isValidAppClientAdminUpdate());
+      allow delete: if isAdminUser() || isOwner(userId);
     }
 
     match /meta/{docId} {

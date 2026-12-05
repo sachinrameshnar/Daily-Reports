@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
@@ -81,7 +82,8 @@ import java.util.Locale
 fun FirebaseUsageScreen(
     onBack: () -> Unit,
     onUnauthorized: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenAppUsers: () -> Unit = {}
 ) {
     val context = LocalContext.current
     if (!RoleAccessController.isAdminSession(context)) {
@@ -653,6 +655,19 @@ fun FirebaseUsageScreen(
                                 else "Clean Up Paid Alert Docs ($alertsDocs)"
                             )
                         }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            onOpenAppUsers()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Devices, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("App Users & Devices")
                     }
 
                     Row(

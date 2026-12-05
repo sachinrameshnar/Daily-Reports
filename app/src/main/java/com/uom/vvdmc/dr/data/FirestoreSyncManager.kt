@@ -5,11 +5,13 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.util.Log
 import android.widget.Toast
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -21,12 +23,14 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.firestore
+import com.uom.vvdmc.dr.model.AppClientDevice
 import com.uom.vvdmc.dr.model.DailyReport
 import com.uom.vvdmc.dr.model.DutyShift
 import com.uom.vvdmc.dr.model.EmployeeMonthSetting
 import com.uom.vvdmc.dr.model.MonthlyDutySchedule
 import com.uom.vvdmc.dr.model.StaffMember
 import com.uom.vvdmc.dr.reminder.AllowanceNotificationHelper
+import com.uom.vvdmc.dr.reminder.EmployeeAlertServiceController
 import com.uom.vvdmc.dr.reminder.PaidAllowanceAlert
 import com.uom.vvdmc.dr.security.RoleAccessController
 import com.uom.vvdmc.dr.update.AppUpdateManager
@@ -78,6 +82,7 @@ object FirestoreSyncManager {
     private const val DOC_SETTINGS = "settings"
     private const val COL_EMPLOYEE_PHOTOS = "employee_photos"
     private const val COL_DEVICE_SESSIONS = "device_sessions"
+    private const val COL_APP_CLIENTS = "app_clients"
 
     private const val PREFS_SYNC = "cloud_sync_prefs"
     private const val KEY_BOOTSTRAP_DONE = "bootstrap_done"
@@ -85,6 +90,9 @@ object FirestoreSyncManager {
     private const val KEY_KNOWN_CLOUD_STAFF_IDS = "known_cloud_staff_ids"
     private const val KEY_KNOWN_CLOUD_SCHEDULE_KEYS = "known_cloud_schedule_keys"
     private const val KEY_KNOWN_CLOUD_HOLIDAY_YEAR_KEYS = "known_cloud_holiday_year_keys"
+    private const val KEY_TELEMETRY_LAST_SENT_AT = "telemetry_last_sent_at"
+    private const val KEY_TELEMETRY_SIGNATURE = "telemetry_last_signature"
+    private const val TELEMETRY_THROTTLE_MS = 15L * 60L * 1000L
 
     // Persistent Offline Sync Queue Keys
     private const val KEY_PENDING_REPORT_UPSERTS = "pending_report_upserts"
@@ -140,6 +148,12 @@ object FirestoreSyncManager {
     private val _photosSyncVersion = MutableStateFlow(0)
     val photosSyncVersion: StateFlow<Int> = _photosSyncVersion.asStateFlow()
 
+    private val _appClients = MutableStateFlow<List<AppClientDevice>>(emptyList())
+    val appClients: StateFlow<List<AppClientDevice>> = _appClients.asStateFlow()
+
+    private val _deviceForceLogoutVersion = MutableStateFlow(0)
+    val deviceForceLogoutVersion: StateFlow<Int> = _deviceForceLogoutVersion.asStateFlow()
+
     private val _syncStatus = MutableStateFlow(CloudSyncStatus())
     val syncStatus: StateFlow<CloudSyncStatus> = _syncStatus.asStateFlow()
 
@@ -154,6 +168,12 @@ object FirestoreSyncManager {
     private var networkCallbackRegistered = false
     private val queueLock = Any()
     private val listeners = mutableListOf<ListenerRegistration>()
+    @Volatile
+    private var appClientsListener: ListenerRegistration? = null
+    @Volatile
+    private var selfClientListener: ListenerRegistration? = null
+    @Volatile
+    private var listeningSelfUid: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private fun db() = Firebase.firestore
@@ -460,7 +480,7 @@ object FirestoreSyncManager {
         if (!started) {
             startSync(appContext)
         } else {
-            syncRoleSession(appContext) {
+            syncRoleSession(appContext, forceTelemetry = false) {
                 if (listenersAttached) {
                     flushPendingSync(appContext)
                 }
@@ -477,7 +497,7 @@ object FirestoreSyncManager {
         refreshSyncStatus(appContext)
 
         if (started && listenersAttached) {
-            syncRoleSession(appContext) {
+            syncRoleSession(appContext, forceTelemetry = false) {
                 flushPendingSync(appContext)
             }
             return
@@ -485,13 +505,17 @@ object FirestoreSyncManager {
         started = true
 
         ensureAuth {
-            syncRoleSession(appContext) {
+            syncRoleSession(appContext, forceTelemetry = false) {
                 checkBootstrapAndAttachListeners(appContext)
             }
         }
     }
 
-    fun syncRoleSession(context: Context, onComplete: ((Boolean) -> Unit)? = null) {
+    fun syncRoleSession(
+        context: Context,
+        forceTelemetry: Boolean = true,
+        onComplete: ((Boolean) -> Unit)? = null
+    ) {
         val appContext = context.applicationContext
         appCtx = appContext
         RoleAccessController.sanitizeSession(appContext)
@@ -540,6 +564,9 @@ object FirestoreSyncManager {
             db().collection(COL_DEVICE_SESSIONS).document(uid).set(data)
                 .addOnSuccessListener {
                     trackDocumentWrite(COL_DEVICE_SESSIONS, uid, data)
+                    ensureSelfClientListener(appContext, uid)
+                    updateAdminAppClientsListener(appContext)
+                    syncAppClientTelemetry(appContext, force = forceTelemetry)
                     onComplete?.invoke(true)
                 }
                 .addOnFailureListener { e ->
@@ -552,6 +579,7 @@ object FirestoreSyncManager {
     fun clearRoleSession(context: Context, onComplete: (() -> Unit)? = null) {
         val appContext = context.applicationContext
         appCtx = appContext
+        updateAdminAppClientsListener(appContext)
         ensureAuth(
             onFailure = { onComplete?.invoke() }
         ) {
@@ -568,10 +596,277 @@ object FirestoreSyncManager {
             db().collection(COL_DEVICE_SESSIONS).document(uid).set(data)
                 .addOnSuccessListener {
                     trackDocumentWrite(COL_DEVICE_SESSIONS, uid, data)
+                    syncAppClientTelemetry(appContext, force = true)
                     onComplete?.invoke()
                 }
                 .addOnFailureListener { onComplete?.invoke() }
         }
+    }
+
+    private fun ensureSelfClientListener(appContext: Context, uid: String) {
+        if (uid.isBlank()) return
+        if (listeningSelfUid == uid && selfClientListener != null) return
+        selfClientListener?.remove()
+        listeningSelfUid = uid
+        selfClientListener = db().collection(COL_APP_CLIENTS).document(uid)
+            .addSnapshotListener { doc, error ->
+                if (error != null || doc == null || !doc.exists() || doc.metadata.isFromCache) {
+                    return@addSnapshotListener
+                }
+                val forceLogoutAt = doc.getLong("forceLogoutAt") ?: 0L
+                val authPrefs = appContext.getSharedPreferences("auth_prefs", Context.MODE_PRIVATE)
+                val prev = authPrefs.getLong("device_force_logout_at", 0L)
+                if (forceLogoutAt > prev) {
+                    authPrefs.edit { putLong("device_force_logout_at", forceLogoutAt) }
+                    _deviceForceLogoutVersion.value++
+                }
+            }
+    }
+
+    private fun updateAdminAppClientsListener(appContext: Context) {
+        if (!RoleAccessController.isAdminSession(appContext)) {
+            appClientsListener?.remove()
+            appClientsListener = null
+            _appClients.value = emptyList()
+            return
+        }
+        if (appClientsListener != null) return
+        appClientsListener = db().collection(COL_APP_CLIENTS)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Log.w(TAG, "App clients listener error", error)
+                    return@addSnapshotListener
+                }
+                if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
+                trackQuerySnapshotRead(appContext, COL_APP_CLIENTS, snapshot)
+                val parsed = snapshot.documents.mapNotNull { parseAppClientDocument(it) }
+                _appClients.value = sortAppClients(parsed)
+            }
+    }
+
+    fun syncAppClientTelemetry(context: Context, force: Boolean = false) {
+        val appContext = context.applicationContext
+        appCtx = appContext
+        if (!isOnline(appContext)) return
+        ensureAuth {
+            val uid = auth().currentUser?.uid
+            if (uid.isNullOrBlank()) return@ensureAuth
+            ensureSelfClientListener(appContext, uid)
+
+            val effectiveRole = RoleAccessController.getEffectiveSessionRole(appContext)
+            val roleStr = when (effectiveRole) {
+                RoleAccessController.ROLE_ADMIN -> "admin"
+                RoleAccessController.ROLE_EMPLOYEE -> "employee"
+                else -> "none"
+            }
+            val flavorStr = AppUpdateManager.currentFlavor()
+                .trim()
+                .lowercase()
+                .let { if (it == AppUpdateManager.FLAVOR_ADMIN) "admin" else "employee" }
+            val empId = if (effectiveRole == RoleAccessController.ROLE_EMPLOYEE) {
+                RoleAccessController.currentEmployeeId(appContext).orEmpty().trim().take(80)
+            } else {
+                ""
+            }
+            val empName = if (empId.isNotBlank()) {
+                StaffRepository(appContext).getStaffMembers()
+                    .firstOrNull { it.id == empId }
+                    ?.fullName
+                    .orEmpty()
+                    .trim()
+                    .take(150)
+            } else {
+                ""
+            }
+            val isLoggedIn = effectiveRole == RoleAccessController.ROLE_ADMIN ||
+                (effectiveRole == RoleAccessController.ROLE_EMPLOYEE && empId.isNotBlank())
+            val versionName = AppUpdateManager.getCurrentAppVersionName(appContext)
+                .trim()
+                .ifBlank { "1.0.0" }
+                .take(40)
+            val versionCode = AppUpdateManager.getCurrentAppVersionCode(appContext).coerceAtLeast(0L)
+            val rawManufacturer = Build.MANUFACTURER.orEmpty().trim()
+            val rawModel = Build.MODEL.orEmpty().trim()
+            val deviceModel = when {
+                rawModel.isBlank() && rawManufacturer.isBlank() -> "Android Device"
+                rawModel.startsWith(rawManufacturer, ignoreCase = true) -> rawModel
+                rawManufacturer.isBlank() -> rawModel
+                else -> "$rawManufacturer $rawModel"
+            }.take(120)
+            val androidVersion = "Android ${Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString()}"
+                .trim()
+                .take(40)
+            val notificationsEnabled = try {
+                NotificationManagerCompat.from(appContext).areNotificationsEnabled()
+            } catch (_: Exception) {
+                true
+            }
+            val batteryUnrestricted = try {
+                EmployeeAlertServiceController.isBatteryOptimizationIgnored(appContext)
+            } catch (_: Exception) {
+                false
+            }
+
+            val signature = listOf(
+                uid, roleStr, flavorStr, empId, empName, versionName, versionCode.toString(),
+                deviceModel, androidVersion, isLoggedIn.toString(),
+                notificationsEnabled.toString(), batteryUnrestricted.toString()
+            ).joinToString("|")
+
+            val syncPrefs = appContext.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
+            val lastSentAt = syncPrefs.getLong(KEY_TELEMETRY_LAST_SENT_AT, 0L)
+            val lastSignature = syncPrefs.getString(KEY_TELEMETRY_SIGNATURE, null)
+            val nowMs = System.currentTimeMillis()
+            if (!force && lastSignature == signature && (nowMs - lastSentAt) < TELEMETRY_THROTTLE_MS) {
+                return@ensureAuth
+            }
+
+            val data = mapOf(
+                "uid" to uid,
+                "role" to roleStr,
+                "flavor" to flavorStr,
+                "employeeId" to empId,
+                "employeeName" to empName,
+                "appVersionName" to versionName,
+                "appVersionCode" to versionCode,
+                "deviceModel" to deviceModel,
+                "androidVersion" to androidVersion,
+                "isLoggedIn" to isLoggedIn,
+                "notificationsEnabled" to notificationsEnabled,
+                "batteryUnrestricted" to batteryUnrestricted,
+                "lastActiveAt" to nowMs,
+                "updatedAt" to nowMs
+            )
+
+            db().collection(COL_APP_CLIENTS).document(uid)
+                .set(data, SetOptions.merge())
+                .addOnSuccessListener {
+                    trackDocumentWrite(COL_APP_CLIENTS, uid, data)
+                    syncPrefs.edit {
+                        putLong(KEY_TELEMETRY_LAST_SENT_AT, nowMs)
+                        putString(KEY_TELEMETRY_SIGNATURE, signature)
+                    }
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "syncAppClientTelemetry failed", e)
+                }
+        }
+    }
+
+    suspend fun refreshAppClientsFromServer(context: Context): Result<List<AppClientDevice>> {
+        val appContext = context.applicationContext
+        appCtx = appContext
+        if (!RoleAccessController.isAdminSession(appContext)) {
+            return Result.failure(SecurityException("Admin access required"))
+        }
+        if (!ensureAuthSuspended()) {
+            return Result.failure(IllegalStateException("Unable to authenticate with Firebase"))
+        }
+        val snapshot = fetchCollectionFromServer(COL_APP_CLIENTS)
+            ?: return Result.failure(IllegalStateException("Could not load app users from server"))
+        val bytes = snapshot.documents.sumOf { doc ->
+            FirebaseUsageTracker.estimateDocumentSizeBytes(COL_APP_CLIENTS, doc.id, doc.data)
+        }
+        FirebaseUsageTracker.recordRead(
+            context = appContext,
+            count = snapshot.size().toLong().coerceAtLeast(1L),
+            estimatedBytes = bytes
+        )
+        val parsed = sortAppClients(snapshot.documents.mapNotNull { parseAppClientDocument(it) })
+        _appClients.value = parsed
+        return Result.success(parsed)
+    }
+
+    fun forceLogoutAppClient(
+        context: Context,
+        targetUid: String,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        appCtx = appContext
+        if (!RoleAccessController.isAdminSession(appContext) || targetUid.isBlank()) {
+            onComplete(false, "Admin access required.")
+            return
+        }
+        ensureAuth(
+            onFailure = { e -> onComplete(false, e.localizedMessage ?: "Auth failed") }
+        ) {
+            val nowMs = System.currentTimeMillis()
+            val updateData = mapOf(
+                "forceLogoutAt" to nowMs,
+                "updatedAt" to nowMs
+            )
+            db().collection(COL_APP_CLIENTS).document(targetUid)
+                .update(updateData)
+                .addOnSuccessListener {
+                    trackDocumentWrite(COL_APP_CLIENTS, targetUid, updateData)
+                    _appClients.value = _appClients.value.map {
+                        if (it.uid == targetUid) it.copy(forceLogoutAt = nowMs, updatedAt = nowMs) else it
+                    }
+                    onComplete(true, "Remote logout signal sent ✓")
+                }
+                .addOnFailureListener { e ->
+                    onComplete(false, e.localizedMessage ?: "Failed to send remote logout.")
+                }
+        }
+    }
+
+    fun deleteAppClient(
+        context: Context,
+        targetUid: String,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        val appContext = context.applicationContext
+        appCtx = appContext
+        if (!RoleAccessController.isAdminSession(appContext) || targetUid.isBlank()) {
+            onComplete(false, "Admin access required.")
+            return
+        }
+        ensureAuth(
+            onFailure = { e -> onComplete(false, e.localizedMessage ?: "Auth failed") }
+        ) {
+            db().collection(COL_APP_CLIENTS).document(targetUid)
+                .delete()
+                .addOnSuccessListener {
+                    trackDocumentDelete()
+                    _appClients.value = _appClients.value.filterNot { it.uid == targetUid }
+                    onComplete(true, "Device record removed.")
+                }
+                .addOnFailureListener { e ->
+                    onComplete(false, e.localizedMessage ?: "Failed to remove device record.")
+                }
+        }
+    }
+
+    private fun parseAppClientDocument(doc: DocumentSnapshot): AppClientDevice? {
+        if (!doc.exists()) return null
+        val uid = (doc.getString("uid") ?: doc.id).trim()
+        if (uid.isBlank()) return null
+        return AppClientDevice(
+            uid = uid,
+            role = doc.getString("role")?.trim().orEmpty().ifBlank { "none" },
+            flavor = doc.getString("flavor")?.trim().orEmpty().ifBlank { "employee" },
+            employeeId = doc.getString("employeeId")?.trim().orEmpty(),
+            employeeName = doc.getString("employeeName")?.trim().orEmpty(),
+            appVersionName = doc.getString("appVersionName")?.trim().orEmpty(),
+            appVersionCode = (doc.getLong("appVersionCode") ?: 0L).coerceAtLeast(0L),
+            deviceModel = doc.getString("deviceModel")?.trim().orEmpty(),
+            androidVersion = doc.getString("androidVersion")?.trim().orEmpty(),
+            isLoggedIn = doc.getBoolean("isLoggedIn") ?: false,
+            notificationsEnabled = doc.getBoolean("notificationsEnabled") ?: true,
+            batteryUnrestricted = doc.getBoolean("batteryUnrestricted") ?: false,
+            lastActiveAt = doc.getLong("lastActiveAt") ?: 0L,
+            updatedAt = doc.getLong("updatedAt") ?: 0L,
+            forceLogoutAt = doc.getLong("forceLogoutAt") ?: 0L
+        )
+    }
+
+    private fun sortAppClients(list: List<AppClientDevice>): List<AppClientDevice> {
+        return list.sortedWith(
+            compareByDescending<AppClientDevice> { it.isLoggedIn }
+                .thenByDescending { it.lastActiveAt }
+                .thenBy { it.employeeName.lowercase(java.util.Locale.ENGLISH) }
+        )
     }
 
     private fun registerNetworkMonitor(appContext: Context) {
@@ -642,6 +937,9 @@ object FirestoreSyncManager {
         if (listenersAttached) return
         listenersAttached = true
         val firestore = db()
+
+        auth().currentUser?.uid?.let { ensureSelfClientListener(appContext, it) }
+        updateAdminAppClientsListener(appContext)
 
         // 1. Daily Reports (Offline-safe 3-way merge)
         listeners += firestore.collection(COL_REPORTS)

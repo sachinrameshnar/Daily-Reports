@@ -125,10 +125,27 @@ object FlavorScreenGateway {
     fun FirebaseUsageHost(
         onBack: () -> Unit,
         onUnauthorized: () -> Unit,
-        modifier: Modifier = Modifier
+        modifier: Modifier = Modifier,
+        onOpenAppUsers: () -> Unit = {}
     ) {
         FirebaseUsageScreen(
             onBack = onBack,
+            onUnauthorized = onUnauthorized,
+            modifier = modifier,
+            onOpenAppUsers = onOpenAppUsers
+        )
+    }
+
+    @Composable
+    fun AppUsersHost(
+        onBack: () -> Unit,
+        onOpenAppUpdate: () -> Unit,
+        onUnauthorized: () -> Unit,
+        modifier: Modifier = Modifier
+    ) {
+        AppUsersScreen(
+            onBack = onBack,
+            onOpenAppUpdate = onOpenAppUpdate,
             onUnauthorized = onUnauthorized,
             modifier = modifier
         )

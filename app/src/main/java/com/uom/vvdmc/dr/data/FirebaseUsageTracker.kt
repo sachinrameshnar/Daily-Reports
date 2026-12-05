@@ -194,7 +194,8 @@ object FirebaseUsageTracker {
                 "holiday_special_leaves" to "Public Holidays & Special Leaves",
                 "staff" to "Staff Master",
                 "allowance_paid" to "Paid Allowance Records",
-                "allowance_alerts" to "Allowance Notifications"
+                "allowance_alerts" to "Allowance Notifications",
+                "app_clients" to "App Users & Devices"
             )
 
             val statsList = mutableListOf<CollectionStorageStats>()

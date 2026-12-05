@@ -92,6 +92,17 @@ object FlavorScreenGateway {
     fun FirebaseUsageHost(
         @Suppress("UNUSED_PARAMETER") onBack: () -> Unit,
         onUnauthorized: () -> Unit,
+        @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier,
+        @Suppress("UNUSED_PARAMETER") onOpenAppUsers: () -> Unit = {}
+    ) {
+        LaunchedEffect(Unit) { onUnauthorized() }
+    }
+
+    @Composable
+    fun AppUsersHost(
+        @Suppress("UNUSED_PARAMETER") onBack: () -> Unit,
+        @Suppress("UNUSED_PARAMETER") onOpenAppUpdate: () -> Unit,
+        onUnauthorized: () -> Unit,
         @Suppress("UNUSED_PARAMETER") modifier: Modifier = Modifier
     ) {
         LaunchedEffect(Unit) { onUnauthorized() }

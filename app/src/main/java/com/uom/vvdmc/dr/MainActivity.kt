@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
@@ -207,6 +208,7 @@ fun DailyReportsApp(
     val settingsSyncVersion by FirestoreSyncManager.settingsSyncVersion.collectAsState()
     val appUpdateSyncVersion by FirestoreSyncManager.appUpdateSyncVersion.collectAsState()
     val photosSyncVersion by FirestoreSyncManager.photosSyncVersion.collectAsState()
+    val deviceForceLogoutVersion by FirestoreSyncManager.deviceForceLogoutVersion.collectAsState()
 
     LaunchedEffect(Unit) {
         RoleAccessController.sanitizeSession(context)
@@ -453,7 +455,13 @@ fun DailyReportsApp(
         currentDestination = visibleDestinations.first()
     }
 
-    if (isEmployeeMode && (activeMenuSection == MenuSection.SETTINGS || activeMenuSection == MenuSection.BACKUP_RESTORE)) {
+    if (isEmployeeMode && (
+            activeMenuSection == MenuSection.SETTINGS ||
+                activeMenuSection == MenuSection.BACKUP_RESTORE ||
+                activeMenuSection == MenuSection.FIREBASE_USAGE ||
+                activeMenuSection == MenuSection.APP_USERS
+            )
+    ) {
         activeMenuSection = MenuSection.NONE
     }
 
@@ -654,13 +662,19 @@ fun DailyReportsApp(
         }
     }
 
-    LaunchedEffect(effectiveLoginRole, loggedInEmployeeId, settingsSyncVersion, foregroundVersion) {
+    LaunchedEffect(
+        effectiveLoginRole,
+        loggedInEmployeeId,
+        settingsSyncVersion,
+        deviceForceLogoutVersion,
+        foregroundVersion
+    ) {
         var sessionLoginAt = authPrefs.getLong("session_login_at", 0L)
         if (sessionLoginAt <= 0L) {
             sessionLoginAt = System.currentTimeMillis()
             authPrefs.edit { putLong("session_login_at", sessionLoginAt) }
         }
-        val remoteLogoutAt = when (effectiveLoginRole) {
+        val roleLogoutAt = when (effectiveLoginRole) {
             RoleAccessController.ROLE_ADMIN -> authPrefs.getLong("admin_logout_all_at", 0L)
             RoleAccessController.ROLE_EMPLOYEE -> {
                 val empId = loggedInEmployeeId.orEmpty()
@@ -668,6 +682,8 @@ fun DailyReportsApp(
             }
             else -> 0L
         }
+        val deviceForceLogoutAt = authPrefs.getLong("device_force_logout_at", 0L)
+        val remoteLogoutAt = maxOf(roleLogoutAt, deviceForceLogoutAt)
         if (remoteLogoutAt > sessionLoginAt) {
             Toast.makeText(context, "Signed out from all devices.", Toast.LENGTH_SHORT).show()
             performLogout()
@@ -988,7 +1004,8 @@ fun DailyReportsApp(
                             val activeCategory = when (activeMenuSection) {
                                 MenuSection.SETTINGS,
                                 MenuSection.BACKUP_RESTORE,
-                                MenuSection.FIREBASE_USAGE -> AdminMenuCategory.CLOUD_CONFIG
+                                MenuSection.FIREBASE_USAGE,
+                                MenuSection.APP_USERS -> AdminMenuCategory.CLOUD_CONFIG
                                 MenuSection.PROFILE -> null
                                 MenuSection.NONE -> when (currentDestination) {
                                     AppDestinations.DAILY_ENTRY,
@@ -1063,7 +1080,8 @@ fun DailyReportsApp(
 
                         val cloudConfigActive = activeMenuSection == MenuSection.SETTINGS ||
                             activeMenuSection == MenuSection.BACKUP_RESTORE ||
-                            activeMenuSection == MenuSection.FIREBASE_USAGE
+                            activeMenuSection == MenuSection.FIREBASE_USAGE ||
+                            activeMenuSection == MenuSection.APP_USERS
 
                         AdminDrawerCategory(
                             title = AdminMenuCategory.CLOUD_CONFIG.title,
@@ -1148,6 +1166,34 @@ fun DailyReportsApp(
                                             imageVector = Icons.Default.CloudQueue,
                                             contentDescription = "Firebase Usage & Storage",
                                             tint = if (activeMenuSection == MenuSection.FIREBASE_USAGE) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    },
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                        selectedTextColor = navSelectedColor
+                                    ),
+                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
+                                )
+
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            text = "App Users & Devices",
+                                            fontWeight = if (activeMenuSection == MenuSection.APP_USERS) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    selected = activeMenuSection == MenuSection.APP_USERS,
+                                    onClick = {
+                                        AppHaptics.trigger(context)
+                                        activeMenuSection = MenuSection.APP_USERS
+                                        coroutineScope.launch { drawerState.close() }
+                                    },
+                                    icon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Devices,
+                                            contentDescription = "App Users & Devices",
+                                            tint = if (activeMenuSection == MenuSection.APP_USERS) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(21.dp)
                                         )
                                     },
@@ -1405,6 +1451,23 @@ fun DailyReportsApp(
                             } else {
                                 FlavorScreenGateway.FirebaseUsageHost(
                                     onBack = { activeMenuSection = MenuSection.NONE },
+                                    onUnauthorized = onUnauthorizedAdminAccess,
+                                    onOpenAppUsers = { activeMenuSection = MenuSection.APP_USERS },
+                                    modifier = Modifier.padding(innerPadding)
+                                )
+                            }
+                        }
+                        MenuSection.APP_USERS -> {
+                            if (isEmployeeMode || !RoleAccessController.isAdminFlavor()) {
+                                LaunchedEffect(Unit) { onUnauthorizedAdminAccess() }
+                            } else {
+                                FlavorScreenGateway.AppUsersHost(
+                                    onBack = { activeMenuSection = MenuSection.NONE },
+                                    onOpenAppUpdate = {
+                                        preloadedPushedUpdate = null
+                                        activePushedAt = 0L
+                                        showUpdateDialog = true
+                                    },
                                     onUnauthorized = onUnauthorizedAdminAccess,
                                     modifier = Modifier.padding(innerPadding)
                                 )
@@ -1792,6 +1855,7 @@ enum class MenuSection {
     SETTINGS,
     BACKUP_RESTORE,
     FIREBASE_USAGE,
+    APP_USERS,
 }
 
 enum class AppDestinations(
