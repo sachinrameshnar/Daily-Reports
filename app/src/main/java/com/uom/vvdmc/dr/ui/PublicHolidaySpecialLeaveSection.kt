@@ -91,7 +91,6 @@ import java.time.LocalDate
 import java.util.Locale
 
 private enum class HolidaySectionFilter(val label: String) {
-    ALL("All"),
     PUBLIC_HOLIDAYS("Public Holidays"),
     SPECIAL_LEAVE("Special Leave (10)")
 }
@@ -158,7 +157,7 @@ fun PublicHolidaySpecialLeaveSection(
         }
     }
 
-    var activeFilter by rememberSaveable { mutableStateOf(HolidaySectionFilter.ALL) }
+    var activeFilter by rememberSaveable { mutableStateOf(HolidaySectionFilter.PUBLIC_HOLIDAYS) }
     var empMenuExpanded by remember { mutableStateOf(false) }
     var yearMenuExpanded by remember { mutableStateOf(false) }
 
@@ -698,7 +697,7 @@ fun PublicHolidaySpecialLeaveSection(
         }
 
         // 4. PUBLIC HOLIDAY MANAGEMENT SECTION
-        if (activeFilter == HolidaySectionFilter.ALL || activeFilter == HolidaySectionFilter.PUBLIC_HOLIDAYS) {
+        if (activeFilter == HolidaySectionFilter.PUBLIC_HOLIDAYS) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -1019,7 +1018,7 @@ fun PublicHolidaySpecialLeaveSection(
         }
 
         // 5. SPECIAL LEAVE MANAGEMENT SECTION (01 to 10)
-        if ((activeFilter == HolidaySectionFilter.ALL || activeFilter == HolidaySectionFilter.SPECIAL_LEAVE) && summary != null) {
+        if (activeFilter == HolidaySectionFilter.SPECIAL_LEAVE && summary != null) {
             item {
                 val availed = summary.availedSpecialLeaves
                 val total = summary.totalSpecialLeaves
