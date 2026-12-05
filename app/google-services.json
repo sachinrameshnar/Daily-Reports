@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "692966918037",
+    "project_id": "daily-reports-vvdmc",
+    "storage_bucket": "daily-reports-vvdmc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:692966918037:android:19af98656ed6b14566589c",
+        "android_client_info": {
+          "package_name": "com.uom.vvdmc.dr"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB_5q7tE6Bie08zcb-Lx35XPeVEu8_H5JE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

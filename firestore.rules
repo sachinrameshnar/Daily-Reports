@@ -1,0 +1,543 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (DailyReports Prototype)
+// ===============================================================
+//
+// Authentication Model:
+//   Firebase Anonymous Auth (request.auth != null) is used to gate
+//   access to the app's shared Firestore collections across Admin
+//   and Employee devices.
+//   NOTE: Before broad distribution, harden authentication by moving
+//   from anonymous auth + app-level PINs to Firebase Auth accounts
+//   with role custom claims (e.g., admin vs employee).
+//
+// Collection: meta
+// Document ID: bootstrap
+// Fields:
+//   - seeded: bool (required, must be true)
+//   - updatedAt: int (required, > 0)
+//
+// Collection: reports
+// Document ID: {reportId}
+// Fields:
+//   - id: string (required, 1..100 chars, matches docId, immutable)
+//   - date: string (required, 1..30 chars)
+//   - dayOfWeek: string (required, 0..40 chars)
+//   - shift1Staff: list<string> (required, <= 20 items, each <= 120 chars)
+//   - shift2Staff: list<string> (required, <= 20 items, each <= 120 chars)
+//   - shift3Staff: list<string> (required, <= 20 items, each <= 120 chars)
+//   - relievers: list<string> (required, <= 20 items, each <= 120 chars)
+//   - shift1Absent: string (required, 0..500 chars)
+//   - shift1Ot: string (required, 0..500 chars)
+//   - shift2Absent: string (required, 0..500 chars)
+//   - shift2Ot: string (required, 0..500 chars)
+//   - shift3Absent: string (required, 0..500 chars)
+//   - shift3Ot: string (required, 0..500 chars)
+//   - specialNote: string (required, 0..2000 chars)
+//   - updatedAt: int (required, > 0)
+//
+// Collection: staff
+// Document ID: {memberId}
+// Fields:
+//   - id: string (required, 1..80 chars, matches docId, immutable)
+//   - employeeNo: string (required, 0..50 chars)
+//   - fullName: string (required, 1..150 chars)
+//   - mobile: string (required, 0..30 chars)
+//   - joiningDate: string (required, 0..30 chars)
+//   - isActive: bool (required)
+//   - updatedAt: int (required, > 0)
+//
+// Collection: monthly_schedules
+// Document ID: {monthYearKey}
+// Fields:
+//   - monthYearKey: string (required, 5..20 chars, matches docId, immutable)
+//   - settings: list<map> (required, <= 50 items)
+//       Each entry map:
+//         - employeeId: string (1..80 chars)
+//         - employeeName: string (0..150 chars)
+//         - weeklyOffDay: string (1..30 chars)
+//         - defaultShift: string in ['FIRST', 'SECOND', 'THIRD', 'RELIEVER', 'OFF', 'LEAVE']
+//         - foodPageNo: string (0..20 chars)
+//         - otPageNo: string (0..20 chars)
+//         - dateOverrides: map (<= 35 entries)
+//   - updatedAt: int (required, > 0)
+//
+// Collection: allowance_paid
+// Document ID: {allowanceDocId} (SHA-256 prefix of key)
+// Fields:
+//   - key: string (required, 1..200 chars, immutable)
+//   - isPaid: bool (required)
+//   - paidDate: string (required, 0..40 chars)
+//   - updatedAt: int (required, > 0)
+//
+// Collection: allowance_alerts
+// Document ID: {alertDocId} (SHA-256 prefix of key)
+// Fields:
+//   - key: string (required, 1..200 chars, immutable)
+//   - employeeName: string (required, 1..150 chars)
+//   - title: string (required, 1..100 chars)
+//   - monthTitle: string (required, 1..60 chars)
+//   - amount: int (required, 0..10000000)
+//   - paidDate: string (required, 1..40 chars)
+//   - timestamp: int (required, > 0)
+//
+// Collection: app_config
+// Document ID: settings
+// Fields (updated via merge):
+//   - otRate: string (optional, 1..20 chars)
+//   - foodRate: string (optional, 1..20 chars)
+//   - dateRateOverrides: string (optional, 0..20000 chars)
+//   - adminUsername: string (optional, 1..60 chars)
+//   - adminPin: string (optional, 4..40 chars)
+//   - employeePins: map (optional, <= 100 entries)
+//   - githubRepo: string (optional, 0..200 chars)
+//   - updateVersion: string (optional, 0..40 chars)
+//   - updateReleaseTitle: string (optional, 0..200 chars)
+//   - updateReleaseNotes: string (optional, 0..4000 chars)
+//   - updateApkUrl: string (optional, 0..500 chars)
+//   - updateApkName: string (optional, 0..200 chars)
+//   - updateApkSizeBytes: int (optional, >= 0)
+//   - updateReleasePageUrl: string (optional, 0..500 chars)
+//   - updatePushedAt: int (optional, >= 0)
+//   - updatedAt: int (required, > 0)
+//
+// Collection: employee_photos
+// Document ID: {memberId}
+// Fields:
+//   - employeeId: string (required, 1..80 chars, matches docId, immutable)
+//   - photoBase64: string (required, 1..950000 chars)
+//   - updatedAt: int (required, > 0)
+//
+// Collection: device_sessions
+// Document ID: {uid}
+// Fields:
+//   - uid: string (required, matches request.auth.uid)
+//   - role: string in ['admin', 'employee', 'none']
+//   - adminUsername: string (optional when role == 'admin')
+//   - adminPin: string (optional when role == 'admin')
+//   - employeeId: string (optional when role == 'employee')
+//   - updatedAt: int (required, > 0)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isPositiveInt(val) {
+      return val is int && val > 0;
+    }
+
+    function isValidDeviceSession(data, userId) {
+      let settingsPath = /databases/$(database)/documents/app_config/settings;
+      let bootstrapPath = /databases/$(database)/documents/meta/bootstrap;
+      return hasOnlyAllowedFields([
+          'uid', 'role', 'adminUsername', 'adminPin', 'employeeId', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['uid', 'role', 'updatedAt']) &&
+        data.uid == userId &&
+        isPositiveInt(data.updatedAt) &&
+        (
+          data.role == 'none' ||
+          (
+            data.role == 'admin' &&
+            validString(data.adminUsername, 1, 60) &&
+            validString(data.adminPin, 4, 40) &&
+            (
+              (
+                exists(settingsPath) &&
+                'adminUsername' in get(settingsPath).data &&
+                'adminPin' in get(settingsPath).data &&
+                data.adminUsername == get(settingsPath).data.adminUsername &&
+                data.adminPin == get(settingsPath).data.adminPin
+              ) ||
+              (
+                !exists(bootstrapPath) &&
+                data.adminUsername == 'admin' &&
+                data.adminPin == '1234'
+              )
+            )
+          ) ||
+          (
+            data.role == 'employee' &&
+            validString(data.employeeId, 1, 80) &&
+            exists(/databases/$(database)/documents/staff/$(data.employeeId)) &&
+            get(/databases/$(database)/documents/staff/$(data.employeeId)).data.isActive == true
+          )
+        );
+    }
+
+    function isAdminUser() {
+      let sessionPath = /databases/$(database)/documents/device_sessions/$(request.auth.uid);
+      let settingsPath = /databases/$(database)/documents/app_config/settings;
+      let bootstrapPath = /databases/$(database)/documents/meta/bootstrap;
+      return isAuthenticated() &&
+        exists(sessionPath) &&
+        get(sessionPath).data.role == 'admin' &&
+        (
+          (
+            exists(settingsPath) &&
+            'adminUsername' in get(settingsPath).data &&
+            'adminPin' in get(settingsPath).data &&
+            get(sessionPath).data.adminUsername == get(settingsPath).data.adminUsername &&
+            get(sessionPath).data.adminPin == get(settingsPath).data.adminPin
+          ) ||
+          !exists(bootstrapPath)
+        );
+    }
+
+    function isEmployeeUser() {
+      let sessionPath = /databases/$(database)/documents/device_sessions/$(request.auth.uid);
+      return isAuthenticated() &&
+        exists(sessionPath) &&
+        get(sessionPath).data.role == 'employee' &&
+        validString(get(sessionPath).data.employeeId, 1, 80) &&
+        exists(/databases/$(database)/documents/staff/$(get(sessionPath).data.employeeId)) &&
+        get(/databases/$(database)/documents/staff/$(get(sessionPath).data.employeeId)).data.isActive == true;
+    }
+
+    function currentSessionEmployeeId() {
+      return get(/databases/$(database)/documents/device_sessions/$(request.auth.uid)).data.employeeId;
+    }
+
+    function isSelfEmployee(memberId) {
+      return isEmployeeUser() && currentSessionEmployeeId() == memberId;
+    }
+
+    function isEmployeeSelfSettingsUpdate() {
+      let empId = currentSessionEmployeeId();
+      let topChanged = request.resource.data.diff(resource.data).affectedKeys();
+      let pinsOk = !topChanged.hasAny(['employeePins']) || (
+        request.resource.data.employeePins is map &&
+        (
+          ('employeePins' in resource.data && resource.data.employeePins is map &&
+            request.resource.data.employeePins.diff(resource.data.employeePins).affectedKeys().hasOnly([empId])) ||
+          (!('employeePins' in resource.data) &&
+            request.resource.data.employeePins.keys().hasOnly([empId]))
+        )
+      );
+      let logoutOk = !topChanged.hasAny(['employeeLogoutAllAt']) || (
+        request.resource.data.employeeLogoutAllAt is map &&
+        (
+          ('employeeLogoutAllAt' in resource.data && resource.data.employeeLogoutAllAt is map &&
+            request.resource.data.employeeLogoutAllAt.diff(resource.data.employeeLogoutAllAt).affectedKeys().hasOnly([empId])) ||
+          (!('employeeLogoutAllAt' in resource.data) &&
+            request.resource.data.employeeLogoutAllAt.keys().hasOnly([empId]))
+        )
+      );
+      return isEmployeeUser() &&
+        topChanged.hasOnly(['employeePins', 'employeeLogoutAllAt', 'updatedAt']) &&
+        pinsOk &&
+        logoutOk;
+    }
+
+    function isValidStringElement(list, idx, maxLen) {
+      return list.size() <= idx || (list[idx] is string && list[idx].size() <= maxLen);
+    }
+
+    function isValidStaffNameList(list) {
+      return list is list &&
+        list.size() <= 20 &&
+        isValidStringElement(list, 0, 120) &&
+        isValidStringElement(list, 1, 120) &&
+        isValidStringElement(list, 2, 120) &&
+        isValidStringElement(list, 3, 120) &&
+        isValidStringElement(list, 4, 120) &&
+        isValidStringElement(list, 5, 120) &&
+        isValidStringElement(list, 6, 120) &&
+        isValidStringElement(list, 7, 120) &&
+        isValidStringElement(list, 8, 120) &&
+        isValidStringElement(list, 9, 120);
+    }
+
+    function isValidScheduleSetting(entry) {
+      return entry is map &&
+        entry.keys().hasOnly([
+          'employeeId', 'employeeName', 'weeklyOffDay',
+          'defaultShift', 'foodPageNo', 'otPageNo', 'dateOverrides'
+        ]) &&
+        entry.keys().hasAll([
+          'employeeId', 'employeeName', 'weeklyOffDay',
+          'defaultShift', 'foodPageNo', 'otPageNo', 'dateOverrides'
+        ]) &&
+        validString(entry.employeeId, 1, 80) &&
+        validString(entry.employeeName, 0, 150) &&
+        validString(entry.weeklyOffDay, 1, 30) &&
+        entry.defaultShift in ['FIRST', 'SECOND', 'THIRD', 'RELIEVER', 'OFF', 'LEAVE'] &&
+        validString(entry.foodPageNo, 0, 20) &&
+        validString(entry.otPageNo, 0, 20) &&
+        entry.dateOverrides is map &&
+        entry.dateOverrides.size() <= 35;
+    }
+
+    function isValidScheduleSettingAt(list, idx) {
+      return list.size() <= idx || isValidScheduleSetting(list[idx]);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidBootstrap(data) {
+      return hasOnlyAllowedFields(['seeded', 'updatedAt']) &&
+        hasRequiredFields(['seeded', 'updatedAt']) &&
+        data.seeded is bool &&
+        data.seeded == true &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidReport(data, reportId) {
+      return hasOnlyAllowedFields([
+          'id', 'date', 'dayOfWeek',
+          'shift1Staff', 'shift2Staff', 'shift3Staff', 'relievers',
+          'shift1Absent', 'shift1Ot',
+          'shift2Absent', 'shift2Ot',
+          'shift3Absent', 'shift3Ot',
+          'specialNote', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'id', 'date', 'dayOfWeek',
+          'shift1Staff', 'shift2Staff', 'shift3Staff', 'relievers',
+          'shift1Absent', 'shift1Ot',
+          'shift2Absent', 'shift2Ot',
+          'shift3Absent', 'shift3Ot',
+          'specialNote', 'updatedAt'
+        ]) &&
+        validString(data.id, 1, 100) &&
+        data.id == reportId &&
+        validString(data.date, 1, 30) &&
+        validString(data.dayOfWeek, 0, 40) &&
+        isValidStaffNameList(data.shift1Staff) &&
+        isValidStaffNameList(data.shift2Staff) &&
+        isValidStaffNameList(data.shift3Staff) &&
+        isValidStaffNameList(data.relievers) &&
+        validString(data.shift1Absent, 0, 500) &&
+        validString(data.shift1Ot, 0, 500) &&
+        validString(data.shift2Absent, 0, 500) &&
+        validString(data.shift2Ot, 0, 500) &&
+        validString(data.shift3Absent, 0, 500) &&
+        validString(data.shift3Ot, 0, 500) &&
+        validString(data.specialNote, 0, 2000) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidStaffMember(data, memberId) {
+      return hasOnlyAllowedFields([
+          'id', 'employeeNo', 'fullName', 'mobile', 'joiningDate', 'isActive', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'id', 'employeeNo', 'fullName', 'mobile', 'joiningDate', 'isActive', 'updatedAt'
+        ]) &&
+        validString(data.id, 1, 80) &&
+        data.id == memberId &&
+        validString(data.employeeNo, 0, 50) &&
+        validString(data.fullName, 1, 150) &&
+        validString(data.mobile, 0, 30) &&
+        validString(data.joiningDate, 0, 30) &&
+        data.isActive is bool &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidMonthlySchedule(data, monthYearKey) {
+      return hasOnlyAllowedFields(['monthYearKey', 'settings', 'updatedAt']) &&
+        hasRequiredFields(['monthYearKey', 'settings', 'updatedAt']) &&
+        validString(data.monthYearKey, 5, 20) &&
+        data.monthYearKey == monthYearKey &&
+        data.settings is list &&
+        data.settings.size() <= 50 &&
+        isValidScheduleSettingAt(data.settings, 0) &&
+        isValidScheduleSettingAt(data.settings, 1) &&
+        isValidScheduleSettingAt(data.settings, 2) &&
+        isValidScheduleSettingAt(data.settings, 3) &&
+        isValidScheduleSettingAt(data.settings, 4) &&
+        isValidScheduleSettingAt(data.settings, 5) &&
+        isValidScheduleSettingAt(data.settings, 6) &&
+        isValidScheduleSettingAt(data.settings, 7) &&
+        isValidScheduleSettingAt(data.settings, 8) &&
+        isValidScheduleSettingAt(data.settings, 9) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidAllowancePaid(data) {
+      return hasOnlyAllowedFields(['key', 'isPaid', 'paidDate', 'updatedAt']) &&
+        hasRequiredFields(['key', 'isPaid', 'paidDate', 'updatedAt']) &&
+        validString(data.key, 1, 200) &&
+        data.isPaid is bool &&
+        validString(data.paidDate, 0, 40) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidAllowanceAlert(data) {
+      return hasOnlyAllowedFields([
+          'key', 'employeeName', 'title', 'monthTitle', 'amount', 'paidDate', 'timestamp'
+        ]) &&
+        hasRequiredFields([
+          'key', 'employeeName', 'title', 'monthTitle', 'amount', 'paidDate', 'timestamp'
+        ]) &&
+        validString(data.key, 1, 200) &&
+        validString(data.employeeName, 1, 150) &&
+        validString(data.title, 1, 100) &&
+        validString(data.monthTitle, 1, 60) &&
+        data.amount is int &&
+        data.amount >= 0 &&
+        data.amount <= 10000000 &&
+        validString(data.paidDate, 1, 40) &&
+        isPositiveInt(data.timestamp);
+    }
+
+    function isValidAppSettings(data) {
+      return hasOnlyAllowedFields([
+          'otRate', 'foodRate', 'dateRateOverrides', 'adminUsername', 'adminPin', 'employeePins',
+          'adminLogoutAllAt', 'employeeLogoutAllAt',
+          'githubRepo', 'updateVersion', 'updateReleaseTitle', 'updateReleaseNotes',
+          'updateApkUrl', 'updateApkName', 'updateApkSizeBytes', 'updateReleasePageUrl',
+          'updatePushedAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['updatedAt']) &&
+        isPositiveInt(data.updatedAt) &&
+        (!('otRate' in data) || validString(data.otRate, 1, 20)) &&
+        (!('foodRate' in data) || validString(data.foodRate, 1, 20)) &&
+        (!('dateRateOverrides' in data) || validString(data.dateRateOverrides, 0, 20000)) &&
+        (!('adminUsername' in data) || validString(data.adminUsername, 1, 60)) &&
+        (!('adminPin' in data) || validString(data.adminPin, 4, 40)) &&
+        (!('employeePins' in data) || (data.employeePins is map && data.employeePins.size() <= 100)) &&
+        (!('adminLogoutAllAt' in data) || (data.adminLogoutAllAt is int && data.adminLogoutAllAt >= 0)) &&
+        (!('employeeLogoutAllAt' in data) || (data.employeeLogoutAllAt is map && data.employeeLogoutAllAt.size() <= 100)) &&
+        (!('githubRepo' in data) || validString(data.githubRepo, 0, 200)) &&
+        (!('updateVersion' in data) || validString(data.updateVersion, 0, 40)) &&
+        (!('updateReleaseTitle' in data) || validString(data.updateReleaseTitle, 0, 200)) &&
+        (!('updateReleaseNotes' in data) || validString(data.updateReleaseNotes, 0, 4000)) &&
+        (!('updateApkUrl' in data) || validString(data.updateApkUrl, 0, 500)) &&
+        (!('updateApkName' in data) || validString(data.updateApkName, 0, 200)) &&
+        (!('updateApkSizeBytes' in data) || (data.updateApkSizeBytes is int && data.updateApkSizeBytes >= 0)) &&
+        (!('updateReleasePageUrl' in data) || validString(data.updateReleasePageUrl, 0, 500)) &&
+        (!('updatePushedAt' in data) || (data.updatePushedAt is int && data.updatePushedAt >= 0));
+    }
+
+    function isValidEmployeePhoto(data, memberId) {
+      return hasOnlyAllowedFields(['employeeId', 'photoBase64', 'updatedAt']) &&
+        hasRequiredFields(['employeeId', 'photoBase64', 'updatedAt']) &&
+        validString(data.employeeId, 1, 80) &&
+        data.employeeId == memberId &&
+        validString(data.photoBase64, 1, 950000) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules (Role-Based Access Control)
+    // ===============================================================
+
+    match /device_sessions/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidDeviceSession(request.resource.data, userId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /meta/{docId} {
+      allow read: if isAuthenticated() && docId == 'bootstrap';
+      allow create: if isAdminUser() && docId == 'bootstrap' && isValidBootstrap(request.resource.data);
+      allow update: if isAdminUser() && docId == 'bootstrap' && isValidBootstrap(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /reports/{reportId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdminUser() && isValidReport(request.resource.data, reportId);
+      allow update: if isAdminUser() &&
+        isValidReport(request.resource.data, reportId) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdminUser();
+    }
+
+    match /staff/{memberId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdminUser() && isValidStaffMember(request.resource.data, memberId);
+      allow update: if isValidStaffMember(request.resource.data, memberId) &&
+        areImmutableFieldsUnchanged(['id']) &&
+        (
+          isAdminUser() ||
+          (isSelfEmployee(memberId) && areImmutableFieldsUnchanged(['id', 'isActive']))
+        );
+      allow delete: if isAdminUser();
+    }
+
+    match /monthly_schedules/{monthYearKey} {
+      allow read: if isAuthenticated();
+      allow create: if isAdminUser() && isValidMonthlySchedule(request.resource.data, monthYearKey);
+      allow update: if isAdminUser() &&
+        isValidMonthlySchedule(request.resource.data, monthYearKey) &&
+        areImmutableFieldsUnchanged(['monthYearKey']);
+      allow delete: if isAdminUser();
+    }
+
+    match /allowance_paid/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdminUser() && isValidAllowancePaid(request.resource.data);
+      allow update: if isAdminUser() &&
+        isValidAllowancePaid(request.resource.data) &&
+        areImmutableFieldsUnchanged(['key']);
+      allow delete: if isAdminUser();
+    }
+
+    match /allowance_alerts/{docId} {
+      allow read: if isAuthenticated();
+      allow create: if isAdminUser() && isValidAllowanceAlert(request.resource.data);
+      allow update: if isAdminUser() &&
+        isValidAllowanceAlert(request.resource.data) &&
+        areImmutableFieldsUnchanged(['key']);
+      allow delete: if isAdminUser() || isEmployeeUser();
+    }
+
+    match /app_config/{docId} {
+      allow read: if isAuthenticated() && docId == 'settings';
+      allow create: if isAdminUser() && docId == 'settings' && isValidAppSettings(request.resource.data);
+      allow update: if docId == 'settings' &&
+        isValidAppSettings(request.resource.data) &&
+        (isAdminUser() || isEmployeeSelfSettingsUpdate());
+      allow delete: if false;
+    }
+
+    match /employee_photos/{memberId} {
+      allow read: if isAuthenticated();
+      allow create: if isValidEmployeePhoto(request.resource.data, memberId) &&
+        (isAdminUser() || isSelfEmployee(memberId));
+      allow update: if isValidEmployeePhoto(request.resource.data, memberId) &&
+        areImmutableFieldsUnchanged(['employeeId']) &&
+        (isAdminUser() || isSelfEmployee(memberId));
+      allow delete: if isAdminUser() || isSelfEmployee(memberId);
+    }
+
+    // Default deny for any other collection
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

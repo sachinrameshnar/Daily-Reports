@@ -1,0 +1,3081 @@
+@file:Suppress("SpellCheckingInspection")
+
+package com.uom.vvdmc.dr.pdf
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
+import com.uom.vvdmc.dr.R
+import com.uom.vvdmc.dr.data.AllowancePaidStore
+import com.uom.vvdmc.dr.data.AllowanceRateStore
+import com.uom.vvdmc.dr.data.EmployeeHolidayLeaveSummary
+import com.uom.vvdmc.dr.data.EmployeeNameMapper
+import com.uom.vvdmc.dr.data.StaffRepository
+import com.uom.vvdmc.dr.model.DailyReport
+import com.uom.vvdmc.dr.model.DutyShift
+import com.uom.vvdmc.dr.model.EmployeeMonthSetting
+import com.uom.vvdmc.dr.model.MonthlyDutySchedule
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.roundToInt
+
+object PdfGeneratorService {
+
+    fun clearOldCachePdfs(context: Context): String {
+        var totalBytes = 0L
+        try {
+            val cacheDir = File(context.cacheDir, "reports_pdf")
+            if (cacheDir.exists()) {
+                cacheDir.listFiles()?.forEach { file ->
+                    if (file.isDirectory) {
+                        file.listFiles()?.forEach { subFile ->
+                            totalBytes += subFile.length()
+                            subFile.delete()
+                        }
+                    } else {
+                        totalBytes += file.length()
+                        file.delete()
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        return formatFileSize(totalBytes)
+    }
+
+    private fun formatFileSize(bytes: Long): String {
+        if (bytes <= 0) return "0 KB"
+        val kb = bytes / 1024.0
+        val mb = kb / 1024.0
+        return if (mb >= 1.0) {
+            String.format(Locale.US, "%.2f MB", mb)
+        } else {
+            String.format(Locale.US, "%.1f KB", kb)
+        }
+    }
+
+    fun generateAndOpenMonthlyPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        onPdfReady: ((File) -> Unit)? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "महिना PDF उघडत आहे, कृपया वाट पाहा...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createMonthlyPdf(context, reports)
+            withContext(Dispatchers.Main) {
+                if (onPdfReady != null) {
+                    onPdfReady(pdfFile)
+                } else {
+                    openPdfFile(context, pdfFile)
+                }
+            }
+        }
+    }
+
+    fun generateAndShareMonthlyPdf(
+        context: Context,
+        reports: List<DailyReport>
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "PDF शेअर करण्यासाठी तयार होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createMonthlyPdf(context, reports)
+            withContext(Dispatchers.Main) {
+                sharePdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generatePdf(context: Context, reports: List<DailyReport>): File {
+        return createMonthlyPdf(context, reports)
+    }
+
+    fun generateAndOpenOtAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        otRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "OT भत्ता PDF उघडत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag)
+            withContext(Dispatchers.Main) {
+                openPdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndShareOtAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        otRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "OT भत्ता PDF शेअर करण्यासाठी तयार होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag)
+            withContext(Dispatchers.Main) {
+                sharePdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndOpenFoodAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        foodRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "भोजन भत्ता PDF उघडत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag)
+            withContext(Dispatchers.Main) {
+                openPdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndShareFoodAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        foodRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "भोजन भत्ता PDF शेअर करण्यासाठी तयार होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag)
+            withContext(Dispatchers.Main) {
+                sharePdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndDownloadMonthlyPdf(
+        context: Context,
+        reports: List<DailyReport>
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "महिना PDF डाउनलोड होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createMonthlyPdf(context, reports)
+            val saved = savePdfToDownloads(context, pdfFile)
+            withContext(Dispatchers.Main) {
+                if (saved) {
+                    Toast.makeText(context, "${pdfFile.name} Downloads मध्ये सेव्ह झाली!", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, "PDF डाउनलोड करताना त्रुटी आली.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun generateAndDownloadOtAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        otRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "OT भत्ता PDF डाउनलोड होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag)
+            val saved = savePdfToDownloads(context, pdfFile)
+            withContext(Dispatchers.Main) {
+                if (saved) {
+                    Toast.makeText(context, "${pdfFile.name} Downloads मध्ये सेव्ह झाली!", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, "PDF डाउनलोड करताना त्रुटी आली.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun generateAndDownloadFoodAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        foodRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "भोजन भत्ता PDF डाउनलोड होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag)
+            val saved = savePdfToDownloads(context, pdfFile)
+            withContext(Dispatchers.Main) {
+                if (saved) {
+                    Toast.makeText(context, "${pdfFile.name} Downloads मध्ये सेव्ह झाली!", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, "PDF डाउनलोड करताना त्रुटी आली.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun generateAndOpenYearlyPaidUnpaidPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        year: Int,
+        otRate: Double,
+        foodRate: Double,
+        employeeNameFilter: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "वार्षिक भत्ता PDF उघडत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createYearlyAllowancePaidUnpaidPdf(
+                context = context,
+                reports = reports,
+                year = year,
+                otRate = otRate,
+                foodRate = foodRate,
+                employeeNameFilter = employeeNameFilter
+            )
+            withContext(Dispatchers.Main) {
+                openPdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndShareYearlyPaidUnpaidPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        year: Int,
+        otRate: Double,
+        foodRate: Double,
+        employeeNameFilter: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "वार्षिक भत्ता PDF शेअर करण्यासाठी तयार होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createYearlyAllowancePaidUnpaidPdf(
+                context = context,
+                reports = reports,
+                year = year,
+                otRate = otRate,
+                foodRate = foodRate,
+                employeeNameFilter = employeeNameFilter
+            )
+            withContext(Dispatchers.Main) {
+                sharePdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndDownloadYearlyPaidUnpaidPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        year: Int,
+        otRate: Double,
+        foodRate: Double,
+        employeeNameFilter: String? = null
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "वार्षिक भत्ता PDF डाउनलोड होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createYearlyAllowancePaidUnpaidPdf(
+                context = context,
+                reports = reports,
+                year = year,
+                otRate = otRate,
+                foodRate = foodRate,
+                employeeNameFilter = employeeNameFilter
+            )
+            val saved = savePdfToDownloads(context, pdfFile)
+            withContext(Dispatchers.Main) {
+                if (saved) {
+                    Toast.makeText(context, "${pdfFile.name} Downloads मध्ये सेव्ह झाली!", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, "PDF डाउनलोड करताना त्रुटी आली.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun savePdfToDownloads(context: Context, sourceFile: File): Boolean {
+        return try {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, sourceFile.name)
+                put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/DailyReports")
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
+            resolver.openOutputStream(uri)?.use { out ->
+                sourceFile.inputStream().use { input ->
+                    input.copyTo(out)
+                }
+            } ?: return false
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun getScaledLogoBitmap(context: Context): android.graphics.Bitmap? {
+        return try {
+            val decoded = BitmapFactory.decodeResource(context.resources, R.drawable.college_logo) ?: return null
+            if (decoded.height > 10) {
+                val cropped = android.graphics.Bitmap.createBitmap(
+                    decoded,
+                    0,
+                    0,
+                    decoded.width,
+                    decoded.height - 5
+                )
+                if (cropped != decoded) decoded.recycle()
+                cropped
+            } else {
+                decoded
+            }
+        } catch (_: Exception) { null }
+    }
+
+    fun openPdfFile(context: Context, file: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val baseIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/pdf")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        val driveIntent = Intent(baseIntent).apply {
+            setPackage("com.google.android.apps.docs")
+        }
+
+        try {
+            if (driveIntent.resolveActivity(context.packageManager) != null) {
+                context.startActivity(driveIntent)
+            } else {
+                context.startActivity(baseIntent)
+            }
+        } catch (_: Exception) {
+            try {
+                context.startActivity(baseIntent)
+            } catch (_: Exception) {
+                Toast.makeText(context, "PDF उघडण्यासाठी उपयुक्त ॲप सापडले नाही.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun sharePdfFile(context: Context, file: File) {
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, "PDF शेअर करा")
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        } catch (_: Exception) {
+            Toast.makeText(context, "PDF शेअर करताना त्रुटी आली.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun getTiroRegularFont(context: Context): Typeface {
+        return try {
+            ResourcesCompat.getFont(context, R.font.tiro_devanagari_marathi_regular)
+                ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        } catch (_: Exception) {
+            Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        }
+    }
+
+    private fun getOldEnglishFont(context: Context): Typeface {
+        return try {
+            ResourcesCompat.getFont(context, R.font.old_english_regular)
+                ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        } catch (_: Exception) {
+            Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        }
+    }
+
+    fun createMonthlyPdf(
+        context: Context,
+        reports: List<DailyReport>
+    ): File {
+        val pdfDocument = PdfDocument()
+        val sortedReports = reports.sortedBy { it.date }
+
+        val logoBitmap = getScaledLogoBitmap(context)
+        val tiroFont = getTiroRegularFont(context)
+
+        try {
+            if (sortedReports.isEmpty()) {
+                val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+                val page = pdfDocument.startPage(pageInfo)
+                pdfDocument.finishPage(page)
+            } else {
+                // PDF with Cover Page (Page 1) followed by Daily Reports (2 per page)
+                val sampleDate = sortedReports.first().date
+                val monthYearTitle = getMonthYearTitle(sampleDate)
+
+                val staffRepo = StaffRepository(context)
+                val monthKey = getMonthKey(sampleDate)
+                val schedule = staffRepo.getMonthlySchedule(monthKey)
+
+                val chunkedReports = sortedReports.chunked(2)
+                val totalPages = chunkedReports.size + 1
+
+                val page1Info = PdfDocument.PageInfo.Builder(595, 842, 1).create()
+                val page1 = pdfDocument.startPage(page1Info)
+                drawMonthlyRosterCoverPage(page1.canvas, context, monthYearTitle, schedule, totalPages, logoBitmap)
+                pdfDocument.finishPage(page1)
+
+                chunkedReports.forEachIndexed { pageIndex, pageReports ->
+                    val currentPageNum = pageIndex + 2
+                    val pageInfo = PdfDocument.PageInfo.Builder(595, 842, currentPageNum).create()
+                    val page = pdfDocument.startPage(pageInfo)
+                    val canvas = page.canvas
+
+                    drawReportBlock(canvas, context, pageReports[0], startY = 20f, logoBitmap = logoBitmap)
+
+                    if (pageReports.size > 1) {
+                        val paintDivider = Paint().apply {
+                            color = Color.LTGRAY
+                            style = Paint.Style.STROKE
+                            strokeWidth = 1f
+                            pathEffect = android.graphics.DashPathEffect(floatArrayOf(4f, 4f), 0f)
+                        }
+                        canvas.drawLine(35f, 410f, 560f, 410f, paintDivider)
+
+                        drawReportBlock(canvas, context, pageReports[1], startY = 425f, logoBitmap = logoBitmap)
+                    }
+
+                    val pageNoText = "$currentPageNum of $totalPages"
+                    val pageNoPaint = Paint().apply {
+                        isAntiAlias = true
+                        color = Color.rgb(100, 116, 139)
+                        textSize = 9.5f
+                        typeface = tiroFont
+                        textAlign = Paint.Align.RIGHT
+                    }
+                    canvas.drawText(pageNoText, 560f, 824f, pageNoPaint)
+
+                    pdfDocument.finishPage(page)
+                }
+            }
+        } finally {
+            logoBitmap?.recycle()
+        }
+
+        val dir = File(context.cacheDir, "reports_pdf")
+        if (!dir.exists()) dir.mkdirs()
+
+        val sampleDate = sortedReports.firstOrNull()?.date ?: ""
+        val monthTitleStr = getMonthYearTitle(sampleDate)
+        val engMonthYear = formatEnglishMonthYear(monthTitleStr)
+        val fileName = "${engMonthYear}_Daily_Report.pdf"
+        val file = File(dir, fileName)
+        val outputStream = FileOutputStream(file)
+        pdfDocument.writeTo(outputStream)
+        outputStream.close()
+        pdfDocument.close()
+
+        return file
+    }
+
+    suspend fun renderSingleReportPreviewBitmap(
+        context: Context,
+        report: DailyReport
+    ): android.graphics.Bitmap = withContext(Dispatchers.IO) {
+        val logoBitmap = getScaledLogoBitmap(context)
+        val previewDir = File(context.cacheDir, "reports_pdf").apply {
+            if (!exists()) mkdirs()
+        }
+        val safeId = report.id.ifBlank { report.date }.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val previewPdf = File(previewDir, "preview_$safeId.pdf")
+
+        try {
+            // Measure exact vertical bottom of the report block so the PDF sheet fits cleanly
+            val measureCanvas = Canvas()
+            val measuredBottomY = drawReportBlock(
+                measureCanvas,
+                context,
+                report,
+                startY = 20f,
+                logoBitmap = logoBitmap
+            )
+            val pageWidth = 595
+            val pageHeight = maxOf(430, (measuredBottomY + 24f).toInt()).coerceAtMost(842)
+
+            val pdfDocument = PdfDocument()
+            try {
+                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+                val page = pdfDocument.startPage(pageInfo)
+                drawReportBlock(page.canvas, context, report, startY = 20f, logoBitmap = logoBitmap)
+                pdfDocument.finishPage(page)
+
+                FileOutputStream(previewPdf).use { out ->
+                    pdfDocument.writeTo(out)
+                }
+            } finally {
+                pdfDocument.close()
+            }
+
+            ParcelFileDescriptor.open(previewPdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    renderer.openPage(0).use { page ->
+                        val scale = 3
+                        val bitmap = android.graphics.Bitmap.createBitmap(
+                            page.width * scale,
+                            page.height * scale,
+                            android.graphics.Bitmap.Config.ARGB_8888
+                        )
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(
+                            bitmap,
+                            null,
+                            null,
+                            PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY
+                        )
+                        bitmap
+                    }
+                }
+            }
+        } finally {
+            logoBitmap?.recycle()
+            previewPdf.delete()
+        }
+    }
+
+    private fun formatEnglishMonthYear(dateStrOrMonthYear: String): String {
+        val parts = dateStrOrMonthYear.split(" ")
+        val mName = parts.firstOrNull() ?: ""
+        val yearStr = parts.getOrNull(1) ?: "2026"
+
+        val engMonth = when (mName) {
+            "जानेवारी" -> "January"
+            "फेब्रुवारी" -> "February"
+            "मार्च" -> "March"
+            "एप्रिल" -> "April"
+            "मे" -> "May"
+            "जून" -> "June"
+            "जुलै" -> "July"
+            "ऑगस्ट" -> "August"
+            "सप्टेंबर" -> "September"
+            "ऑक्टोबर" -> "October"
+            "नोव्हेंबर" -> "November"
+            "डिसेंबर" -> "December"
+            else -> mName.ifBlank { "November" }
+        }
+        return "${engMonth}_$yearStr"
+    }
+
+    private fun drawReportBlock(
+        canvas: Canvas,
+        context: Context,
+        report: DailyReport,
+        startY: Float,
+        logoBitmap: android.graphics.Bitmap? = null
+    ): Float {
+        var y = startY
+        val margin = 35f
+        val contentWidth = 595f - (margin * 2)
+        val rightMargin = margin + contentWidth
+        val centerX = 595f / 2f
+
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val oldEnglishFont = getOldEnglishFont(context)
+
+        val outerBorderPaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+            color = Color.BLACK
+        }
+
+        val innerLinePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 0.9f
+            color = Color.BLACK
+        }
+
+        val columnDividerPaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 1.0f
+            color = Color.BLACK
+        }
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f
+            color = Color.BLACK
+        }
+
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+            typeface = tiroFont
+        }
+
+        val headerStartY = y
+
+        // Draw College Logo on Top Left (preserving aspect ratio, aligned cleanly above navy line)
+        try {
+            val logoToUse = logoBitmap ?: getScaledLogoBitmap(context)
+            if (logoToUse != null) {
+                val logoHeight = 60f
+                val logoWidth = logoHeight * (logoToUse.width.toFloat() / logoToUse.height.toFloat())
+                val logoRect = RectF(margin + 2f, headerStartY + 1f, margin + 2f + logoWidth, headerStartY + 1f + logoHeight)
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                canvas.drawBitmap(logoToUse, null, logoRect, paint)
+            }
+        } catch (_: Exception) {}
+
+        var headerCurrentY = headerStartY
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = oldEnglishFont
+        textPaint.color = Color.BLACK
+        textPaint.textSize = 22.5f
+        canvas.drawText("University of Mumbai", centerX, headerCurrentY + 17f, textPaint)
+        headerCurrentY += 20f
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.color = Color.rgb(27, 54, 93)
+        textPaint.textSize = 14.5f
+        canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, headerCurrentY + 11f, textPaint)
+        headerCurrentY += 15f
+
+        textPaint.typeface = tiroFont
+        textPaint.color = Color.rgb(27, 54, 93)
+        textPaint.textSize = 10.5f
+        canvas.drawText("(RUSA and Govt. of Maharashtra Funded Model Degree College)", centerX, headerCurrentY + 9.5f, textPaint)
+        headerCurrentY += 14f
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 11.5f
+        textPaint.color = Color.rgb(139, 0, 0)
+        canvas.drawText("VIGILANCE AND DISASTER MANAGEMENT CELL", centerX, headerCurrentY + 10.5f, textPaint)
+        headerCurrentY += 16f
+
+        y = headerCurrentY
+
+        // Single straight continuous solid navy line across the full width from margin to rightMargin below header & logo
+        strokePaint.color = Color.rgb(27, 54, 93)
+        strokePaint.strokeWidth = 1.5f
+        canvas.drawLine(margin, y, rightMargin, y, strokePaint)
+
+        // Clean 1-line space after header line before Date & Day row
+        y += 22f
+
+        strokePaint.color = Color.BLACK
+        strokePaint.strokeWidth = 1.1f
+
+        textPaint.color = Color.BLACK
+        textPaint.textSize = 12f
+        textPaint.typeface = tiroBoldFont
+        textPaint.textAlign = Paint.Align.CENTER
+
+        canvas.drawText("दिनांक : ${report.date}", margin + (contentWidth * 0.20f), y, textPaint)
+        canvas.drawText("वार : ${report.dayOfWeek}", margin + (contentWidth * 0.85f), y, textPaint)
+
+        y += 8f
+
+        val colW0 = contentWidth * 0.24f
+        val colW1 = contentWidth * 0.26f
+        val colW2 = contentWidth * 0.26f
+        val colW3 = contentWidth * 0.24f
+
+        val s1 = report.shift1Staff.filter { it.isNotBlank() }.map { EmployeeNameMapper.toMarathiPdfName(it) }
+        val s2 = report.shift2Staff.filter { it.isNotBlank() }.map { EmployeeNameMapper.toMarathiPdfName(it) }
+        val s3 = report.shift3Staff.filter { it.isNotBlank() }.map { EmployeeNameMapper.toMarathiPdfName(it) }
+        val rel = report.relievers.filter { it.isNotBlank() }.map { EmployeeNameMapper.toMarathiPdfName(it) }
+
+        val numRowsT1 = maxOf(3, s1.size, s2.size, s3.size, rel.size)
+        val headerH = 30f
+        val rowH = 21f
+        val table1H = headerH + (numRowsT1 * rowH)
+
+        canvas.drawRect(margin, y, rightMargin, y + table1H, outerBorderPaint)
+        canvas.drawLine(margin, y + headerH, rightMargin, y + headerH, outerBorderPaint)
+
+        val colWidthsT1 = listOf(colW0, colW1, colW2, colW3)
+        var xLine = margin
+        for (i in 0..2) {
+            xLine += colWidthsT1[i]
+            canvas.drawLine(xLine, y, xLine, y + table1H, columnDividerPaint)
+        }
+
+        for (i in 1 until numRowsT1) {
+            val hy = y + headerH + (i * rowH)
+            canvas.drawLine(margin, hy, rightMargin, hy, innerLinePaint)
+        }
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = tiroBoldFont
+
+        val shiftHeaders = listOf(
+            Pair("पहिली पाळी", "07:00 to 15:00"),
+            Pair("दुसरी पाळी", "15:00 to 23:00"),
+            Pair("तिसरी पाळी", "23:00 to 07:00"),
+            Pair("रिलीव्हर", "")
+        )
+
+        var currentColX = margin
+        shiftHeaders.forEachIndexed { i, (title, timing) ->
+            val w = colWidthsT1[i]
+            val cx = currentColX + (w / 2f)
+            if (timing.isNotBlank()) {
+                textPaint.textSize = 11.5f
+                canvas.drawText(title, cx, y + 13f, textPaint)
+                textPaint.textSize = 10.5f
+                canvas.drawText(timing, cx, y + 25f, textPaint)
+            } else {
+                textPaint.textSize = 11.5f
+                canvas.drawText(title, cx, y + 18.5f, textPaint)
+            }
+            currentColX += w
+        }
+
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 10.2f
+
+        val allColumns = listOf(s1, s2, s3, rel)
+
+        for (rowIdx in 0 until numRowsT1) {
+            val ry = y + headerH + (rowIdx * rowH) + 14.5f
+            for (colIdx in 0..3) {
+                val guardName = allColumns[colIdx].getOrElse(rowIdx) { "" }
+                if (guardName.isNotBlank()) {
+                    val cx = margin + (if (colIdx == 0) 0f else colWidthsT1.take(colIdx).sum()) + (colWidthsT1[colIdx] / 2f)
+                    canvas.drawText(guardName, cx, ry, textPaint)
+                }
+            }
+        }
+
+        y += table1H + 22f
+
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 12f
+        canvas.drawText("अतिरिक्त काम :", margin, y, textPaint)
+
+        y += 6f
+
+        val absent1 = report.shift1Absent
+        val ot1 = report.shift1Ot
+        val absent2 = report.shift2Absent
+        val ot2 = report.shift2Ot
+        val absent3 = report.shift3Absent
+        val ot3 = report.shift3Ot
+
+        val shiftData = listOf(
+            Triple("पहिली पाळी", absent1, ot1),
+            Triple("दुसरी पाळी", absent2, ot2),
+            Triple("तिसरी पाळी", absent3, ot3)
+        )
+
+        val rowHeights = shiftData.map { data ->
+            val countAbsent = data.second.split("\n").filter { it.isNotBlank() }.size
+            val countOt = data.third.split("\n").filter { it.isNotBlank() }.size
+            val maxCount = maxOf(1, countAbsent, countOt)
+            maxOf(24f, maxCount * 14f + 8f)
+        }
+
+        val t2HeaderH = 24f
+        val t2TableH = t2HeaderH + rowHeights.sum()
+
+        val v1X = margin + colW0
+        val v2X = v1X + colW1
+        val v3X = v2X + colW2
+
+        canvas.drawRect(margin, y, rightMargin, y + t2TableH, outerBorderPaint)
+        canvas.drawLine(margin, y + t2HeaderH, rightMargin, y + t2HeaderH, outerBorderPaint)
+
+        canvas.drawLine(v1X, y, v1X, y + t2TableH, columnDividerPaint)
+        canvas.drawLine(v2X, y, v2X, y + t2TableH, columnDividerPaint)
+        canvas.drawLine(v3X, y, v3X, y + t2TableH, columnDividerPaint)
+
+        var lineY = y + t2HeaderH
+        for (r in 0 until 2) {
+            lineY += rowHeights[r]
+            canvas.drawLine(margin, lineY, v3X, lineY, innerLinePaint)
+        }
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 11.2f
+
+        canvas.drawText("पाळी", margin + (colW0 / 2f), y + 15.5f, textPaint)
+        canvas.drawText("गैरहजर सुरक्षारक्षक", v1X + (colW1 / 2f), y + 15.5f, textPaint)
+        canvas.drawText("ओटी करणारे सुरक्षारक्षक", v2X + (colW2 / 2f), y + 15.5f, textPaint)
+        canvas.drawText("विशेष टिप :", v3X + (colW3 / 2f), y + 15.5f, textPaint)
+
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 10.2f
+
+        var t2Y = y + t2HeaderH
+        shiftData.forEachIndexed { i, data ->
+            val h = rowHeights[i]
+            val linesAbsent = data.second.split("\n").filter { it.isNotBlank() }.map { EmployeeNameMapper.toMarathiPdfName(it) }
+            val linesOt = data.third.split("\n").filter { it.isNotBlank() }.map { EmployeeNameMapper.toMarathiPdfName(it) }
+
+            val centerY = t2Y + h / 2f + 4f
+            textPaint.typeface = tiroBoldFont
+            canvas.drawText(data.first, margin + colW0 / 2f, centerY, textPaint)
+            textPaint.typeface = tiroFont
+
+            if (linesAbsent.isNotEmpty()) {
+                val lineGap = 14f
+                val startY = t2Y + (h - (linesAbsent.size - 1) * lineGap) / 2f + 4f
+                linesAbsent.forEachIndexed { lineIdx, lineText ->
+                    canvas.drawText(lineText, v1X + colW1 / 2f, startY + (lineIdx * lineGap), textPaint)
+                }
+            }
+
+            if (linesOt.isNotEmpty()) {
+                val lineGap = 14f
+                val startY = t2Y + (h - (linesOt.size - 1) * lineGap) / 2f + 4f
+                linesOt.forEachIndexed { lineIdx, lineText ->
+                    canvas.drawText(lineText, v2X + colW2 / 2f, startY + (lineIdx * lineGap), textPaint)
+                }
+            }
+
+            t2Y += h
+        }
+
+        val pdfSpecialNote = EmployeeNameMapper.replaceNamesToMarathiInText(report.specialNote.trim())
+        if (pdfSpecialNote.isNotBlank()) {
+            val notePaint = android.text.TextPaint().apply {
+                isAntiAlias = true
+                color = Color.rgb(211, 47, 47)
+                textAlign = Paint.Align.CENTER
+                typeface = tiroFont
+                textSize = 10.2f
+            }
+
+            val noteCenterX = v3X + (colW3 / 2f)
+            val maxW = colW3 - 10f
+            val words = pdfSpecialNote.split("\\s+".toRegex())
+            val lines = mutableListOf<String>()
+            var currentLine = ""
+
+            for (word in words) {
+                val testLine = if (currentLine.isEmpty()) word else "$currentLine $word"
+                if (notePaint.measureText(testLine) <= maxW) {
+                    currentLine = testLine
+                } else {
+                    if (currentLine.isNotEmpty()) lines.add(currentLine)
+                    currentLine = word
+                }
+            }
+            if (currentLine.isNotEmpty()) lines.add(currentLine)
+
+            val lineHeight = 14f
+            val cellTop = y + t2HeaderH
+            val cellHeight = t2TableH - t2HeaderH
+            val totalTextHeight = lines.size * lineHeight
+            var startNoteY = cellTop + ((cellHeight - totalTextHeight) / 2f) + 10f
+
+            lines.forEach { line ->
+                canvas.drawText(line, noteCenterX, startNoteY, notePaint)
+                startNoteY += lineHeight
+            }
+        }
+
+        return y + t2TableH
+    }
+
+    private fun drawMonthlyRosterCoverPage(
+        canvas: Canvas,
+        context: Context,
+        monthYearTitle: String,
+        schedule: MonthlyDutySchedule,
+        totalPages: Int,
+        logoBitmap: android.graphics.Bitmap? = null
+    ) {
+        val margin = 35f
+        val contentWidth = 595f - (margin * 2)
+        val rightMargin = margin + contentWidth
+        val centerX = 595f / 2f
+        var y = 20f
+
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val oldEnglishFont = getOldEnglishFont(context)
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 1.2f
+            color = Color.BLACK
+        }
+
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+            typeface = tiroFont
+        }
+
+        try {
+            val logoToUse = logoBitmap ?: getScaledLogoBitmap(context)
+            if (logoToUse != null) {
+                val logoHeight = 60f
+                val logoWidth = logoHeight * (logoToUse.width.toFloat() / logoToUse.height.toFloat())
+                val logoRect = RectF(margin + 2f, y + 1f, margin + 2f + logoWidth, y + 1f + logoHeight)
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                canvas.drawBitmap(logoToUse, null, logoRect, paint)
+            }
+        } catch (_: Exception) {}
+
+        var headerCurrentY = y
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = oldEnglishFont
+        textPaint.color = Color.BLACK
+        textPaint.textSize = 22.5f
+        canvas.drawText("University of Mumbai", centerX, headerCurrentY + 17f, textPaint)
+        headerCurrentY += 20f
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.color = Color.rgb(27, 54, 93)
+        textPaint.textSize = 14.5f
+        canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, headerCurrentY + 11f, textPaint)
+        headerCurrentY += 15f
+
+        textPaint.typeface = tiroFont
+        textPaint.color = Color.rgb(27, 54, 93)
+        textPaint.textSize = 10.5f
+        canvas.drawText("(RUSA and Govt. of Maharashtra Funded Model Degree College)", centerX, headerCurrentY + 9.5f, textPaint)
+        headerCurrentY += 14f
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 11.5f
+        textPaint.color = Color.rgb(139, 0, 0)
+        canvas.drawText("VIGILANCE AND DISASTER MANAGEMENT CELL", centerX, headerCurrentY + 10.5f, textPaint)
+        headerCurrentY += 16f
+
+        y = headerCurrentY
+
+        strokePaint.color = Color.rgb(27, 54, 93)
+        strokePaint.strokeWidth = 1.5f
+        canvas.drawLine(margin, y, rightMargin, y, strokePaint)
+
+        y += 45f
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = tiroBoldFont
+        textPaint.color = Color.rgb(30, 80, 160)
+        textPaint.textSize = 24f
+        canvas.drawText(monthYearTitle, centerX, y, textPaint)
+
+        y += 35f
+
+        val tableW = 450f
+        val tableLeft = centerX - (tableW / 2f)
+        val tableRight = tableLeft + tableW
+
+        val col1W = 90f
+        val col2W = 240f
+        val col3W = 120f
+
+        val c1X = tableLeft + col1W
+        val c2X = c1X + col2W
+
+        val rowH = 36f
+        val headerH = 38f
+
+        val displayRoster = schedule.settings.ifEmpty {
+            listOf(
+                EmployeeMonthSetting(
+                    employeeId = "1",
+                    employeeName = "श्री. राजेंद्र दत्ताराम बावकर",
+                    weeklyOffDay = "शुक्रवार",
+                    defaultShift = DutyShift.FIRST
+                ),
+                EmployeeMonthSetting(
+                    employeeId = "2",
+                    employeeName = "श्री. समीर अनाजी घाडी",
+                    weeklyOffDay = "बुधवार",
+                    defaultShift = DutyShift.SECOND
+                ),
+                EmployeeMonthSetting(
+                    employeeId = "3",
+                    employeeName = "श्री. सचिन रमेश नर",
+                    weeklyOffDay = "सोमवार",
+                    defaultShift = DutyShift.THIRD
+                )
+            )
+        }.sortedBy { setting ->
+            when (setting.defaultShift) {
+                DutyShift.FIRST -> 0
+                DutyShift.SECOND -> 1
+                DutyShift.THIRD -> 2
+                DutyShift.RELIEVER -> 3
+                DutyShift.OFF -> 4
+                DutyShift.LEAVE -> 5
+            }
+        }
+
+        val totalTableH = headerH + (displayRoster.size * rowH)
+
+        strokePaint.color = Color.BLACK
+        strokePaint.strokeWidth = 1.4f
+        canvas.drawRect(tableLeft, y, tableRight, y + totalTableH, strokePaint)
+
+        strokePaint.strokeWidth = 1.2f
+        canvas.drawLine(tableLeft, y + headerH, tableRight, y + headerH, strokePaint)
+
+        canvas.drawLine(c1X, y, c1X, y + totalTableH, strokePaint)
+        canvas.drawLine(c2X, y, c2X, y + totalTableH, strokePaint)
+
+        displayRoster.indices.forEach { idx ->
+            if (idx > 0) {
+                val ry = y + headerH + (idx * rowH)
+                canvas.drawLine(tableLeft, ry, tableRight, ry, strokePaint)
+            }
+        }
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = tiroBoldFont
+        textPaint.color = Color.BLACK
+        textPaint.textSize = 13.5f
+
+        canvas.drawText("पाळी", tableLeft + (col1W / 2f), y + 23f, textPaint)
+        canvas.drawText("सुरक्षारक्षकांचे नाव", c1X + (col2W / 2f), y + 23f, textPaint)
+        canvas.drawText("रजा", c2X + (col3W / 2f), y + 23f, textPaint)
+
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 13f
+
+        displayRoster.forEachIndexed { idx, item ->
+            val ry = y + headerH + (idx * rowH) + 22f
+            val shiftColCenterX = tableLeft + (col1W / 2f)
+
+            val shiftDisplay = when (item.defaultShift) {
+                DutyShift.FIRST -> "I"
+                DutyShift.SECOND -> "II"
+                DutyShift.THIRD -> "III"
+                DutyShift.RELIEVER -> "रिलीव्हर"
+                else -> item.defaultShift.code
+            }
+
+            canvas.drawText(shiftDisplay, shiftColCenterX, ry, textPaint)
+            canvas.drawText(EmployeeNameMapper.toMarathiPdfName(item.employeeName), c1X + (col2W / 2f), ry, textPaint)
+            canvas.drawText(getMarathiWeekDay(item.weeklyOffDay), c2X + (col3W / 2f), ry, textPaint)
+        }
+
+        val pageNoText = "1 of $totalPages"
+        val pageNoPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.rgb(100, 116, 139)
+            textSize = 9.5f
+            typeface = tiroFont
+            textAlign = Paint.Align.RIGHT
+        }
+        canvas.drawText(pageNoText, 560f, 824f, pageNoPaint)
+    }
+
+    private fun getMonthYearTitle(dateStr: String): String {
+        return try {
+            val parts = dateStr.split("-")
+            val monthNum = parts.getOrNull(1)?.toIntOrNull() ?: 11
+            val year = parts.getOrNull(2) ?: "२०२६"
+            val monthName = when (monthNum) {
+                1 -> "जानेवारी"
+                2 -> "फेब्रुवारी"
+                3 -> "मार्च"
+                4 -> "एप्रिल"
+                5 -> "मे"
+                6 -> "जून"
+                7 -> "जुलै"
+                8 -> "ऑगस्ट"
+                9 -> "सप्टेंबर"
+                10 -> "ऑक्टोबर"
+                11 -> "नोव्हेंबर"
+                12 -> "डिसेंबर"
+                else -> "नोव्हेंबर"
+            }
+            "$monthName $year"
+        } catch (_: Exception) {
+            "नोव्हेंबर २०२६"
+        }
+    }
+
+    private fun getMarathiWeekDay(day: String): String {
+        return when (day.trim().lowercase()) {
+            "monday", "mon" -> "सोमवार"
+            "tuesday", "tue" -> "मंगळवार"
+            "wednesday", "wed" -> "बुधवार"
+            "thursday", "thu" -> "गुरुवार"
+            "friday", "fri" -> "शुक्रवार"
+            "saturday", "sat" -> "शनिवार"
+            "sunday", "sun" -> "रविवार"
+            else -> day
+        }
+    }
+
+    private fun getMonthKey(dateStr: String): String {
+        return try {
+            val parts = dateStr.split("-")
+            val m = parts.getOrNull(1) ?: "11"
+            val y = parts.getOrNull(2) ?: "2026"
+            "$m-$y"
+        } catch (_: Exception) {
+            "11-2026"
+        }
+    }
+
+    private fun extractBaseGuardName(rawEntry: String): String {
+        return rawEntry.substringBefore(" (").trim()
+    }
+
+    private data class EmployeeBillRow(
+        val date: String,
+        val absentOrTargetName: String,
+        val reason: String,
+        val otPurposeText: String,
+        val fromHrs: String,
+        val fromMts: String,
+        val toHrs: String,
+        val toMts: String,
+        val extraHours: String
+    )
+
+    private data class EmployeeBillBundle(
+        val employeeName: String,
+        val employeeNo: String,
+        val foodPageNo: String,
+        val otPageNo: String,
+        val dateOfAppointment: String,
+        val timeOfDuty: String,
+        val weeklyOff: String,
+        val rows: List<EmployeeBillRow>
+    )
+
+    private fun normalizePdfDigits(input: String): String {
+        val devanagariDigits = "०१२३४५६७८९"
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            val idx = devanagariDigits.indexOf(ch)
+            if (idx >= 0) sb.append(('0'.code + idx).toChar()) else sb.append(ch)
+        }
+        return sb.toString()
+    }
+
+    private fun sortableDateKey(dateStr: String): Int {
+        return try {
+            val parts = normalizePdfDigits(dateStr).split("-")
+            val d = parts.getOrNull(0)?.toIntOrNull() ?: 0
+            val m = parts.getOrNull(1)?.toIntOrNull() ?: 0
+            val y = parts.getOrNull(2)?.toIntOrNull() ?: 0
+            (y * 10000) + (m * 100) + d
+        } catch (_: Exception) {
+            0
+        }
+    }
+
+    private fun getMarathiMonthNameOnly(dateStr: String): String {
+        val monthNum = normalizePdfDigits(dateStr).split("-").getOrNull(1)?.toIntOrNull() ?: 11
+        return when (monthNum) {
+            1 -> "जानेवारी"
+            2 -> "फेब्रुवारी"
+            3 -> "मार्च"
+            4 -> "एप्रिल"
+            5 -> "मे"
+            6 -> "जून"
+            7 -> "जुलै"
+            8 -> "ऑगस्ट"
+            9 -> "सप्टेंबर"
+            10 -> "ऑक्टोबर"
+            11 -> "नोव्हेंबर"
+            12 -> "डिसेंबर"
+            else -> "नोव्हेंबर"
+        }
+    }
+
+    private fun getYearOnly(dateStr: String): String {
+        return normalizePdfDigits(dateStr).split("-").getOrNull(2)?.takeIf { it.isNotBlank() } ?: "2026"
+    }
+
+    private fun findWeeklyOffGuardForShift(
+        schedule: MonthlyDutySchedule,
+        shift: DutyShift,
+        dayOfWeekMarathi: String
+    ): String? {
+        val targetDay = dayOfWeekMarathi.trim()
+        return schedule.settings.firstOrNull { setting ->
+            setting.defaultShift == shift && getMarathiWeekDay(setting.weeklyOffDay) == targetDay
+        }?.employeeName?.let { EmployeeNameMapper.toMarathiPdfName(it) }
+    }
+
+    private fun collectEmployeeBillBundles(
+        context: Context,
+        sortedReports: List<DailyReport>,
+        filterEmployeeName: String? = null
+    ): List<EmployeeBillBundle> {
+        val staffRepo = StaffRepository(context)
+        val staffMembers = staffRepo.getStaffMembers()
+        val sampleDate = sortedReports.firstOrNull()?.date ?: ""
+        val monthKey = getMonthKey(normalizePdfDigits(sampleDate))
+        val schedule = staffRepo.getMonthlySchedule(monthKey)
+
+        val rowsByEmployee = linkedMapOf<String, MutableList<EmployeeBillRow>>()
+        staffMembers.filter { it.isActive }.forEach { member ->
+            val marathiName = EmployeeNameMapper.toMarathiPdfName(member.fullName)
+            if (marathiName.isNotBlank() && !rowsByEmployee.containsKey(marathiName)) {
+                rowsByEmployee[marathiName] = mutableListOf()
+            }
+        }
+
+        sortedReports.forEach { report ->
+            val shiftSpecs = listOf(
+                Triple(DutyShift.FIRST, report.shift1Absent, report.shift1Ot),
+                Triple(DutyShift.SECOND, report.shift2Absent, report.shift2Ot),
+                Triple(DutyShift.THIRD, report.shift3Absent, report.shift3Ot)
+            )
+
+            shiftSpecs.forEach { (shiftEnum, absentRaw, otRaw) ->
+                val (fromH, fromM, toH, toM) = when (shiftEnum) {
+                    DutyShift.FIRST -> listOf("07", "00", "15", "00")
+                    DutyShift.SECOND -> listOf("15", "00", "23", "00")
+                    DutyShift.THIRD -> listOf("23", "00", "07", "00")
+                    else -> listOf("07", "00", "15", "00")
+                }
+
+                val absentLines = absentRaw.split("\n").map { it.trim() }.filter { it.isNotBlank() }
+                val otLines = otRaw.split("\n").map { it.trim() }.filter { it.isNotBlank() }
+
+                otLines.forEachIndexed { idx, otLine ->
+                    val otGuardBase = extractBaseGuardName(otLine)
+                    if (otGuardBase.isBlank()) return@forEachIndexed
+
+                    val matchedMember = staffMembers.firstOrNull {
+                        EmployeeNameMapper.matchesSamePerson(it.fullName, otGuardBase)
+                    }
+                    val matchedMemberName = EmployeeNameMapper.toMarathiPdfName(matchedMember?.fullName ?: otGuardBase)
+
+                    val isWeeklyOffOt = otLine.contains("OFF OT", ignoreCase = true)
+                    val pairedAbsent = absentLines.getOrNull(idx) ?: absentLines.firstOrNull() ?: ""
+                    val absentBaseRaw = extractBaseGuardName(pairedAbsent)
+                    val absentBase = if (
+                        absentBaseRaw.isNotBlank() &&
+                        absentBaseRaw != "अतिरिक्त काम" &&
+                        !absentBaseRaw.equals("OFF", ignoreCase = true)
+                    ) {
+                        EmployeeNameMapper.toMarathiPdfName(absentBaseRaw)
+                    } else {
+                        absentBaseRaw
+                    }
+                    val isPairedOff = pairedAbsent.contains("(OFF)", ignoreCase = true) ||
+                        pairedAbsent.equals("OFF", ignoreCase = true)
+
+                    val (targetName, reason, otPurpose) = when {
+                        isWeeklyOffOt || isPairedOff -> {
+                            val offGuard = if (
+                                absentBase.isNotBlank() &&
+                                absentBase != "अतिरिक्त काम" &&
+                                !absentBase.equals("OFF", ignoreCase = true)
+                            ) {
+                                absentBase
+                            } else {
+                                findWeeklyOffGuardForShift(schedule, shiftEnum, report.dayOfWeek) ?: "अतिरिक्त काम"
+                            }
+                            val purpose = if (offGuard == "अतिरिक्त काम") "Weekly OFF" else "$offGuard Weekly OFF"
+                            Triple(offGuard, "Weekly OFF", purpose)
+                        }
+                        absentBase.isBlank() || absentBase == "अतिरिक्त काम" -> {
+                            Triple("अतिरिक्त काम", "अतिरिक्त काम", "अतिरिक्त काम")
+                        }
+                        else -> {
+                            Triple(absentBase, "गैरहजर", absentBase)
+                        }
+                    }
+
+                    val list = rowsByEmployee.getOrPut(matchedMemberName) { mutableListOf() }
+                    list.add(
+                        EmployeeBillRow(
+                            date = normalizePdfDigits(report.date),
+                            absentOrTargetName = targetName,
+                            reason = reason,
+                            otPurposeText = otPurpose,
+                            fromHrs = fromH,
+                            fromMts = fromM,
+                            toHrs = toH,
+                            toMts = toM,
+                            extraHours = "08"
+                        )
+                    )
+                }
+            }
+        }
+
+        fun buildBundleForEmployee(empName: String, rows: List<EmployeeBillRow>): EmployeeBillBundle {
+            val canonicalMarathiName = EmployeeNameMapper.toMarathiPdfName(empName)
+            val member = staffMembers.firstOrNull {
+                EmployeeNameMapper.matchesSamePerson(it.fullName, empName)
+            }
+            val setting = schedule.settings.firstOrNull {
+                EmployeeNameMapper.matchesSamePerson(it.employeeName, empName)
+            }
+            val empNo = member?.employeeNo?.takeIf { it.isNotBlank() }
+                ?: member?.id?.takeIf { it.length <= 10 }
+                ?: ""
+            val timeOfDuty = when (setting?.defaultShift) {
+                DutyShift.FIRST -> "07:00 ते 15:00"
+                DutyShift.SECOND -> "15:00 ते 23:00"
+                DutyShift.THIRD -> "23:00 ते 07:00"
+                DutyShift.RELIEVER -> "रिलीव्हर"
+                else -> ""
+            }
+            val weeklyOff = setting?.weeklyOffDay?.let { getMarathiWeekDay(it) } ?: ""
+
+            return EmployeeBillBundle(
+                employeeName = canonicalMarathiName,
+                employeeNo = empNo,
+                foodPageNo = setting?.foodPageNo ?: "",
+                otPageNo = setting?.otPageNo ?: "",
+                dateOfAppointment = member?.joiningDate ?: "",
+                timeOfDuty = timeOfDuty,
+                weeklyOff = weeklyOff,
+                rows = rows
+            )
+        }
+
+        if (!filterEmployeeName.isNullOrBlank()) {
+            val matchedRows = rowsByEmployee.entries
+                .filter { (empName, _) ->
+                    EmployeeNameMapper.matchesSamePerson(empName, filterEmployeeName)
+                }
+                .flatMap { it.value }
+            return listOf(buildBundleForEmployee(EmployeeNameMapper.toMarathiPdfName(filterEmployeeName), matchedRows))
+        }
+
+        val nonEmptyBundles = rowsByEmployee.entries
+            .filter { it.value.isNotEmpty() }
+            .map { (empName, rows) -> buildBundleForEmployee(empName, rows) }
+
+        if (nonEmptyBundles.isNotEmpty()) return nonEmptyBundles
+
+        val fallbackMember = staffMembers.firstOrNull { it.isActive } ?: staffMembers.firstOrNull()
+        val fallbackName = EmployeeNameMapper.toMarathiPdfName(fallbackMember?.fullName ?: "")
+        return listOf(buildBundleForEmployee(fallbackName, emptyList()))
+    }
+
+    private fun drawFittedCenteredText(
+        canvas: Canvas,
+        text: String,
+        centerX: Float,
+        baselineY: Float,
+        maxWidth: Float,
+        baseSize: Float,
+        paint: Paint
+    ) {
+        val originalSize = paint.textSize
+        val originalAlign = paint.textAlign
+        paint.textAlign = Paint.Align.CENTER
+        var size = baseSize
+        paint.textSize = size
+        while (size > 6.5f && paint.measureText(text) > maxWidth) {
+            size -= 0.4f
+            paint.textSize = size
+        }
+        canvas.drawText(text, centerX, baselineY, paint)
+        paint.textSize = originalSize
+        paint.textAlign = originalAlign
+    }
+
+    private fun drawOfficialAllowanceHeader(
+        canvas: Canvas,
+        tiroFont: Typeface,
+        tiroBoldFont: Typeface,
+        bundle: EmployeeBillBundle,
+        pageLabelTitle: String,
+        pageNumberText: String,
+        sectionTitle: String,
+        marathiMonth: String,
+        yearStr: String,
+        includeFromAccountsLine: Boolean,
+        pageWidth: Float = 842f
+    ): Float {
+        val margin = 28f
+        val contentWidth = pageWidth - (margin * 2f)
+        val rightMargin = pageWidth - margin
+        val centerX = pageWidth / 2f
+
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+        }
+
+        // Top-left form code
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 7.8f
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText("P4/M.U.P.-J.R.O./201-5000 x 2pp -12-16.", margin, 25f, textPaint)
+
+        // Top-center University header
+        textPaint.typeface = tiroBoldFont
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = 14.5f
+        canvas.drawText("UNIVERSITY OF MUMBAI", centerX, 27f, textPaint)
+        textPaint.textSize = 11f
+        canvas.drawText("VIGILANCE AND DISASTER MANAGEMENT CELL", centerX, 43f, textPaint)
+
+        // Top-right employee metadata block
+        val labelX = pageWidth - 222f
+        val valueX = pageWidth - 98f
+        var metaY = 23f
+        val metaStep = 12f
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 9.2f
+        textPaint.textAlign = Paint.Align.LEFT
+
+        val metaRows = mutableListOf(
+            "Employee No." to bundle.employeeNo,
+            pageLabelTitle to pageNumberText,
+            "Date Of Appointment" to bundle.dateOfAppointment,
+            "Time Of Duty" to bundle.timeOfDuty,
+            "Weekly Off" to bundle.weeklyOff
+        )
+        metaRows.forEach { (lbl, value) ->
+            canvas.drawText(lbl, labelX, metaY, textPaint)
+            canvas.drawText(if (value.isNotBlank()) ": $value" else ":", valueX, metaY, textPaint)
+            metaY += metaStep
+        }
+        if (includeFromAccountsLine) {
+            canvas.drawText("From : Accounts Gr. II", labelX, metaY, textPaint)
+        }
+
+        // Section Title (Food Allowance / OVER TIME ALLOWANCE)
+        val sectionY = if (includeFromAccountsLine) 100f else 102f
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 13f
+        textPaint.textAlign = Paint.Align.LEFT
+        canvas.drawText(sectionTitle, margin, sectionY, textPaint)
+
+        // Info Row: Name of the Person | Designation | Month | Year
+        val infoY = sectionY + 21f
+        textPaint.textSize = 12.5f
+        canvas.drawText("Name of the Person : ${bundle.employeeName}", margin, infoY, textPaint)
+        canvas.drawText("Designation : सुरक्षारक्षक", margin + (contentWidth * 0.374f), infoY, textPaint)
+        canvas.drawText("Month : $marathiMonth", margin + (contentWidth * 0.705f), infoY, textPaint)
+        textPaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText("Year : $yearStr", rightMargin, infoY, textPaint)
+
+        return infoY + 14f
+    }
+
+    fun createOtAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        otRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ): File {
+        val pdfDocument = PdfDocument()
+        val sortedReports = reports.sortedBy { sortableDateKey(it.date) }
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+
+        val monthGroups = if (sortedReports.isEmpty()) {
+            listOf(emptyList())
+        } else {
+            sortedReports.groupBy { getMonthKey(normalizePdfDigits(it.date)) }.values.toList()
+        }
+        val dateRateOverrides = AllowanceRateStore.getOverridesByDateMap(context)
+
+        // Legal (LGL) Landscape: 14" x 8.5" = 1008 x 612 pt
+        val pageWidth = 1008
+        val pageHeight = 612
+        val margin = 28f
+        val contentWidth = pageWidth - (margin * 2f) // 952f
+        val rightMargin = margin + contentWidth
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 0.9f
+            color = Color.BLACK
+        }
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+        }
+
+        // Column widths summing to 952f
+        val wDate = 74f
+        val wPurpose = 215f
+        val wFromH = 33f
+        val wFromM = 33f
+        val wToH = 33f
+        val wToM = 33f
+        val wHours = 48f
+        val wRate = 44f
+        val wAmount = 54f
+        val wSigHead = 115f
+        val wSigClerk = 115f
+        val wSigCounter = contentWidth - (wDate + wPurpose + wFromH + wFromM + wToH + wToM + wHours + wRate + wAmount + wSigHead + wSigClerk) // 155f
+
+        val xDate = margin
+        val xPurpose = xDate + wDate
+        val xFromH = xPurpose + wPurpose
+        val xFromM = xFromH + wFromH
+        val xToH = xFromM + wFromM
+        val xToM = xToH + wToH
+        val xHours = xToM + wToM
+        val xRate = xHours + wHours
+        val xAmount = xRate + wRate
+        val xSigHead = xAmount + wAmount
+        val xSigClerk = xSigHead + wSigHead
+        val xSigCounter = xSigClerk + wSigClerk
+
+        val rowsPerPage = 15
+        var globalPageNum = 0
+
+        monthGroups.forEach { monthReports ->
+            val monthSampleDate = monthReports.firstOrNull()?.date ?: ""
+            val marathiMonth = getMarathiMonthNameOnly(monthSampleDate)
+            val yearStr = getYearOnly(monthSampleDate)
+            val bundles = collectEmployeeBillBundles(context, monthReports, employeeName)
+
+            bundles.forEach { bundle ->
+            val chunks = if (bundle.rows.isEmpty()) listOf(emptyList()) else bundle.rows.chunked(rowsPerPage)
+            chunks.forEachIndexed { chunkIdx, pageRows ->
+                globalPageNum++
+                val isLastPageForEmployee = (chunkIdx == chunks.lastIndex)
+                val page = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, globalPageNum).create())
+                val canvas = page.canvas
+
+                val otPageText = bundle.otPageNo.ifBlank { "$globalPageNum" }
+
+                val tableTop = drawOfficialAllowanceHeader(
+                    canvas = canvas,
+                    tiroFont = tiroFont,
+                    tiroBoldFont = tiroBoldFont,
+                    bundle = bundle,
+                    pageLabelTitle = "OT Allowance Page No.",
+                    pageNumberText = otPageText,
+                    sectionTitle = "OVER TIME ALLOWANCE",
+                    marathiMonth = marathiMonth,
+                    yearStr = yearStr,
+                    includeFromAccountsLine = true,
+                    pageWidth = pageWidth.toFloat()
+                )
+
+                val hTop = 20f
+                val hBot = 24f
+                val totalHeaderH = hTop + hBot
+                val rowH = 22f
+                val totalTableH = totalHeaderH + (rowsPerPage * rowH)
+                val tableBottom = tableTop + totalTableH
+
+                // Outer border & horizontal header lines
+                canvas.drawRect(margin, tableTop, rightMargin, tableBottom, strokePaint)
+                canvas.drawLine(margin, tableTop + totalHeaderH, rightMargin, tableTop + totalHeaderH, strokePaint)
+                // Sub-header line spanning the From and To columns
+                canvas.drawLine(xFromH, tableTop + hTop, xHours, tableTop + hTop, strokePaint)
+
+                // Full-height vertical column borders
+                listOf(xPurpose, xFromH, xToH, xHours, xRate, xAmount, xSigHead, xSigClerk, xSigCounter).forEach { x ->
+                    canvas.drawLine(x, tableTop, x, tableBottom, strokePaint)
+                }
+                // Sub-column vertical lines (Hrs | Mts) starting at tableTop + hTop
+                canvas.drawLine(xFromM, tableTop + hTop, xFromM, tableBottom, strokePaint)
+                canvas.drawLine(xToM, tableTop + hTop, xToM, tableBottom, strokePaint)
+
+                // Header Labels
+                textPaint.typeface = tiroBoldFont
+                textPaint.textSize = 9.5f
+                textPaint.textAlign = Paint.Align.CENTER
+
+                val midSingleHeaderY = tableTop + (totalHeaderH / 2f) + 3.5f
+                canvas.drawText("Date", xDate + wDate / 2f, midSingleHeaderY, textPaint)
+                canvas.drawText("Purpose for putting in over-time", xPurpose + wPurpose / 2f, midSingleHeaderY, textPaint)
+
+                // From / To top labels
+                canvas.drawText("From", xFromH + (wFromH + wFromM) / 2f, tableTop + 13.5f, textPaint)
+                canvas.drawText("To", xToH + (wToH + wToM) / 2f, tableTop + 13.5f, textPaint)
+                // Hrs / Mts sub-labels
+                val subHeaderY = tableTop + hTop + 15.5f
+                textPaint.textSize = 9f
+                canvas.drawText("Hrs.", xFromH + wFromH / 2f, subHeaderY, textPaint)
+                canvas.drawText("Mts.", xFromM + wFromM / 2f, subHeaderY, textPaint)
+                canvas.drawText("Hrs.", xToH + wToH / 2f, subHeaderY, textPaint)
+                canvas.drawText("Mts.", xToM + wToM / 2f, subHeaderY, textPaint)
+
+                // Multi-line headers
+                textPaint.textSize = 9f
+                val l1 = tableTop + 14f
+                val l2 = tableTop + 25.5f
+                val l3 = tableTop + 37f
+
+                canvas.drawText("No. of", xHours + wHours / 2f, l1, textPaint)
+                canvas.drawText("Extra", xHours + wHours / 2f, l2, textPaint)
+                canvas.drawText("Hours", xHours + wHours / 2f, l3, textPaint)
+
+                textPaint.textSize = 9.5f
+                canvas.drawText("Rate", xRate + wRate / 2f, midSingleHeaderY, textPaint)
+                canvas.drawText("Amount", xAmount + wAmount / 2f, midSingleHeaderY, textPaint)
+
+                textPaint.textSize = 9f
+                canvas.drawText("Signature of the", xSigHead + wSigHead / 2f, l1, textPaint)
+                canvas.drawText("Head-", xSigHead + wSigHead / 2f, l2, textPaint)
+                canvas.drawText("Watchman", xSigHead + wSigHead / 2f, l3, textPaint)
+
+                canvas.drawText("Signature of", xSigClerk + wSigClerk / 2f, l1, textPaint)
+                canvas.drawText("the Office", xSigClerk + wSigClerk / 2f, l2, textPaint)
+                canvas.drawText("Clerk", xSigClerk + wSigClerk / 2f, l3, textPaint)
+
+                canvas.drawText("Counter Signature of the", xSigCounter + wSigCounter / 2f, l1, textPaint)
+                canvas.drawText("Head of Department /", xSigCounter + wSigCounter / 2f, l2, textPaint)
+                canvas.drawText("Section", xSigCounter + wSigCounter / 2f, l3, textPaint)
+
+                // Always draw 15 bordered rows (filled rows + blank rows)
+                textPaint.typeface = tiroFont
+                var curY = tableTop + totalHeaderH
+                for (rowIdx in 0 until rowsPerPage) {
+                    val row = pageRows.getOrNull(rowIdx)
+                    if (row != null) {
+                        val textY = curY + 14.2f
+                        textPaint.textSize = 9.5f
+                        textPaint.textAlign = Paint.Align.CENTER
+
+                        canvas.drawText(row.date, xDate + wDate / 2f, textY, textPaint)
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = row.otPurposeText,
+                            centerX = xPurpose + wPurpose / 2f,
+                            baselineY = textY,
+                            maxWidth = wPurpose - 8f,
+                            baseSize = 9.5f,
+                            paint = textPaint
+                        )
+                        canvas.drawText(row.fromHrs, xFromH + wFromH / 2f, textY, textPaint)
+                        canvas.drawText(row.fromMts, xFromM + wFromM / 2f, textY, textPaint)
+                        canvas.drawText(row.toHrs, xToH + wToH / 2f, textY, textPaint)
+                        canvas.drawText(row.toMts, xToM + wToM / 2f, textY, textPaint)
+                        canvas.drawText(row.extraHours, xHours + wHours / 2f, textY, textPaint)
+                        val rowOtRate = AllowanceRateStore.resolveOtRate(row.date, bundle.employeeName, otRate, dateRateOverrides)
+                        val rowHourlyRate = rowOtRate / 8.0
+                        val rowHourlyRateStr = if (rowHourlyRate % 1.0 == 0.0) {
+                            "₹${rowHourlyRate.toInt()}"
+                        } else {
+                            "₹${String.format(Locale.US, "%.1f", rowHourlyRate)}"
+                        }
+                        val rowAmtStr = if (rowOtRate % 1.0 == 0.0) {
+                            "₹${rowOtRate.toInt()}"
+                        } else {
+                            "₹${String.format(Locale.US, "%.1f", rowOtRate)}"
+                        }
+                        canvas.drawText(rowHourlyRateStr, xRate + wRate / 2f, textY, textPaint)
+                        canvas.drawText(rowAmtStr, xAmount + wAmount / 2f, textY, textPaint)
+                    }
+
+                    curY += rowH
+                    if (rowIdx < rowsPerPage - 1) {
+                        canvas.drawLine(margin, curY, rightMargin, curY, strokePaint)
+                    }
+                }
+
+                if (isLastPageForEmployee) {
+                    val totalDuties = bundle.rows.size
+                    val totalHours = totalDuties * 8
+                    val totalAmount = bundle.rows.sumOf {
+                        AllowanceRateStore.resolveOtRate(it.date, bundle.employeeName, otRate, dateRateOverrides)
+                    }.roundToInt()
+                    val summaryLine = "एकूण तास = $totalHours  |  एकूण रक्कम = ₹${formatInrNumber(totalAmount)} (${numberToMarathiRupeesWords(totalAmount)})"
+
+                    textPaint.typeface = tiroBoldFont
+                    drawFittedCenteredText(
+                        canvas = canvas,
+                        text = summaryLine,
+                        centerX = 430f,
+                        baselineY = tableBottom + 20f,
+                        maxWidth = 560f,
+                        baseSize = 11f,
+                        paint = textPaint
+                    )
+
+                    // Bottom-Right Declaration & Claimant Signature
+                    val sigCenterX = rightMargin - 95f
+                    val declBaseY = tableBottom + 16f
+                    textPaint.typeface = tiroFont
+                    textPaint.textSize = 8.2f
+                    textPaint.textAlign = Paint.Align.CENTER
+                    canvas.drawText("\" I hereby declare that I was neither on leave nor have", sigCenterX, declBaseY, textPaint)
+                    canvas.drawText("I availed of optional holiday(s) on the days on which", sigCenterX, declBaseY + 10.5f, textPaint)
+                    canvas.drawText("overtime is claimed in this bill \"", sigCenterX, declBaseY + 21f, textPaint)
+
+                    val sigLineY = maxOf(declBaseY + 46f, 572f).coerceAtMost(584f)
+                    strokePaint.strokeWidth = 1.0f
+                    canvas.drawLine(sigCenterX - 72f, sigLineY, sigCenterX + 72f, sigLineY, strokePaint)
+                    strokePaint.strokeWidth = 0.9f
+                    textPaint.typeface = tiroBoldFont
+                    textPaint.textSize = 9.5f
+                    canvas.drawText("Signature of the claimant", sigCenterX, sigLineY + 13f, textPaint)
+                } else {
+                    textPaint.typeface = tiroFont
+                    textPaint.textSize = 9.5f
+                    textPaint.textAlign = Paint.Align.RIGHT
+                    canvas.drawText("Continued on Page ${globalPageNum + 1}...", rightMargin, pageHeight - 28f, textPaint)
+                }
+
+                pdfDocument.finishPage(page)
+            }
+        }
+        }
+
+        val dir = File(context.cacheDir, "reports_pdf")
+        if (!dir.exists()) dir.mkdirs()
+        val firstSampleDate = sortedReports.firstOrNull()?.date ?: ""
+        val empSuffix = buildEmployeeFileSuffix(employeeName)
+        val tagSuffix = if (!fileTag.isNullOrBlank()) "_${fileTag.trim()}" else ""
+        val filePrefix = if (monthGroups.size > 1) {
+            getYearOnly(firstSampleDate)
+        } else {
+            formatEnglishMonthYear(getMonthYearTitle(firstSampleDate))
+        }
+        val file = File(dir, "${filePrefix}${empSuffix}${tagSuffix}_OT_Allowance.pdf")
+        FileOutputStream(file).use { pdfDocument.writeTo(it) }
+        pdfDocument.close()
+        return file
+    }
+
+    fun createFoodAllowancePdf(
+        context: Context,
+        reports: List<DailyReport>,
+        foodRate: Double,
+        employeeName: String? = null,
+        fileTag: String? = null
+    ): File {
+        val pdfDocument = PdfDocument()
+        val sortedReports = reports.sortedBy { sortableDateKey(it.date) }
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+
+        val monthGroups = if (sortedReports.isEmpty()) {
+            listOf(emptyList())
+        } else {
+            sortedReports.groupBy { getMonthKey(normalizePdfDigits(it.date)) }.values.toList()
+        }
+        val dateRateOverrides = AllowanceRateStore.getOverridesByDateMap(context)
+
+        val pageWidth = 842
+        val pageHeight = 595
+        val margin = 28f
+        val contentWidth = pageWidth - (margin * 2f) // 786f
+        val rightMargin = margin + contentWidth
+        val centerX = pageWidth / 2f
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            strokeWidth = 0.9f
+            color = Color.BLACK
+        }
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+        }
+
+        // Column widths summing to 786f
+        val wDate = 90f
+        val wName = 210f
+        val wShiftFrom = 62f
+        val wShiftTo = 62f
+        val wHours = 82f
+        val wReason = 195f
+        val wAmount = contentWidth - (wDate + wName + wShiftFrom + wShiftTo + wHours + wReason) // 85f
+
+        val xDate = margin
+        val xName = xDate + wDate
+        val xShiftFrom = xName + wName
+        val xShiftTo = xShiftFrom + wShiftFrom
+        val xHours = xShiftTo + wShiftTo
+        val xReason = xHours + wHours
+        val xAmount = xReason + wReason
+
+        val rowsPerPage = 15
+        var globalPageNum = 0
+
+        monthGroups.forEach { monthReports ->
+            val monthSampleDate = monthReports.firstOrNull()?.date ?: ""
+            val marathiMonth = getMarathiMonthNameOnly(monthSampleDate)
+            val yearStr = getYearOnly(monthSampleDate)
+            val bundles = collectEmployeeBillBundles(context, monthReports, employeeName)
+
+            bundles.forEach { bundle ->
+            val chunks = if (bundle.rows.isEmpty()) listOf(emptyList()) else bundle.rows.chunked(rowsPerPage)
+            chunks.forEachIndexed { chunkIdx, pageRows ->
+                globalPageNum++
+                val isLastPageForEmployee = (chunkIdx == chunks.lastIndex)
+                val page = pdfDocument.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, globalPageNum).create())
+                val canvas = page.canvas
+
+                val foodPageText = bundle.foodPageNo.ifBlank { "$globalPageNum" }
+
+                val tableTop = drawOfficialAllowanceHeader(
+                    canvas = canvas,
+                    tiroFont = tiroFont,
+                    tiroBoldFont = tiroBoldFont,
+                    bundle = bundle,
+                    pageLabelTitle = "Food Allowance Page No.",
+                    pageNumberText = foodPageText,
+                    sectionTitle = "Food Allowance",
+                    marathiMonth = marathiMonth,
+                    yearStr = yearStr,
+                    includeFromAccountsLine = false
+                )
+
+                val hTop = 21f
+                val hBot = 21f
+                val totalHeaderH = hTop + hBot
+                val rowH = 21f
+                val totalTableH = totalHeaderH + (rowsPerPage * rowH)
+                val tableBottom = tableTop + totalTableH
+
+                // Outer border & horizontal header lines
+                canvas.drawRect(margin, tableTop, rightMargin, tableBottom, strokePaint)
+                canvas.drawLine(margin, tableTop + totalHeaderH, rightMargin, tableTop + totalHeaderH, strokePaint)
+                // Sub-header line under Shift
+                canvas.drawLine(xShiftFrom, tableTop + hTop, xHours, tableTop + hTop, strokePaint)
+
+                // Full-height column borders
+                listOf(xName, xShiftFrom, xHours, xReason, xAmount).forEach { x ->
+                    canvas.drawLine(x, tableTop, x, tableBottom, strokePaint)
+                }
+                // Sub-column line (From | To)
+                canvas.drawLine(xShiftTo, tableTop + hTop, xShiftTo, tableBottom, strokePaint)
+
+                // Headers
+                textPaint.typeface = tiroBoldFont
+                textPaint.textSize = 10.5f
+                textPaint.textAlign = Paint.Align.CENTER
+
+                val midSingleHeaderY = tableTop + (totalHeaderH / 2f) + 3.5f
+                canvas.drawText("Date", xDate + wDate / 2f, midSingleHeaderY, textPaint)
+                canvas.drawText("Name", xName + wName / 2f, midSingleHeaderY, textPaint)
+
+                canvas.drawText("Shift", xShiftFrom + (wShiftFrom + wShiftTo) / 2f, tableTop + 14.5f, textPaint)
+                val subHeaderY = tableTop + hTop + 14.5f
+                canvas.drawText("From", xShiftFrom + wShiftFrom / 2f, subHeaderY, textPaint)
+                canvas.drawText("To", xShiftTo + wShiftTo / 2f, subHeaderY, textPaint)
+
+                canvas.drawText("Overtime", xHours + wHours / 2f, tableTop + 16f, textPaint)
+                canvas.drawText("Duty Hours", xHours + wHours / 2f, tableTop + 31f, textPaint)
+
+                canvas.drawText("Extra Duty / whether", xReason + wReason / 2f, tableTop + 16f, textPaint)
+                canvas.drawText("extra shift reason", xReason + wReason / 2f, tableTop + 31f, textPaint)
+
+                canvas.drawText("Amount", xAmount + wAmount / 2f, midSingleHeaderY, textPaint)
+
+                // Always draw 15 bordered rows (filled rows + blank rows)
+                textPaint.typeface = tiroFont
+                var curY = tableTop + totalHeaderH
+                for (rowIdx in 0 until rowsPerPage) {
+                    val row = pageRows.getOrNull(rowIdx)
+                    if (row != null) {
+                        val textY = curY + 14.2f
+                        textPaint.textSize = 10f
+                        textPaint.textAlign = Paint.Align.CENTER
+
+                        canvas.drawText(row.date, xDate + wDate / 2f, textY, textPaint)
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = row.absentOrTargetName,
+                            centerX = xName + wName / 2f,
+                            baselineY = textY,
+                            maxWidth = wName - 10f,
+                            baseSize = 10f,
+                            paint = textPaint
+                        )
+                        canvas.drawText("${row.fromHrs}:${row.fromMts}", xShiftFrom + wShiftFrom / 2f, textY, textPaint)
+                        canvas.drawText("${row.toHrs}:${row.toMts}", xShiftTo + wShiftTo / 2f, textY, textPaint)
+                        canvas.drawText(row.extraHours, xHours + wHours / 2f, textY, textPaint)
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = row.reason,
+                            centerX = xReason + wReason / 2f,
+                            baselineY = textY,
+                            maxWidth = wReason - 10f,
+                            baseSize = 10f,
+                            paint = textPaint
+                        )
+                        val rowFoodRate = AllowanceRateStore.resolveFoodRate(row.date, bundle.employeeName, foodRate, dateRateOverrides)
+                        val rowFoodAmtStr = if (rowFoodRate % 1.0 == 0.0) {
+                            "₹${rowFoodRate.toInt()}"
+                        } else {
+                            "₹${String.format(Locale.US, "%.1f", rowFoodRate)}"
+                        }
+                        canvas.drawText(rowFoodAmtStr, xAmount + wAmount / 2f, textY, textPaint)
+                    }
+
+                    curY += rowH
+                    if (rowIdx < rowsPerPage - 1) {
+                        canvas.drawLine(margin, curY, rightMargin, curY, strokePaint)
+                    }
+                }
+
+                if (isLastPageForEmployee) {
+                    val totalDuties = bundle.rows.size
+                    val totalHours = totalDuties * 8
+                    val totalAmount = bundle.rows.sumOf {
+                        AllowanceRateStore.resolveFoodRate(it.date, bundle.employeeName, foodRate, dateRateOverrides)
+                    }.roundToInt()
+                    val summaryLine = "एकूण तास = $totalHours  |  एकूण रक्कम = ₹${formatInrNumber(totalAmount)} (${numberToMarathiRupeesWords(totalAmount)})"
+
+                    textPaint.typeface = tiroBoldFont
+                    drawFittedCenteredText(
+                        canvas = canvas,
+                        text = summaryLine,
+                        centerX = centerX,
+                        baselineY = tableBottom + 18f,
+                        maxWidth = contentWidth - 40f,
+                        baseSize = 10.5f,
+                        paint = textPaint
+                    )
+
+                    // Bottom Footer: Assistant Security Officer (Center) + Signature of the claimant (Right)
+                    val sigLineY = 553f
+                    val sigLabelY = 566f
+                    textPaint.typeface = tiroBoldFont
+                    textPaint.textSize = 10f
+                    textPaint.textAlign = Paint.Align.CENTER
+                    canvas.drawText("Assistant Security Officer", centerX, sigLabelY, textPaint)
+
+                    strokePaint.strokeWidth = 1.1f
+                    canvas.drawLine(635f, sigLineY, 795f, sigLineY, strokePaint)
+                    strokePaint.strokeWidth = 0.9f
+                    canvas.drawText("Signature of the claimant", 715f, sigLabelY, textPaint)
+                } else {
+                    textPaint.typeface = tiroFont
+                    textPaint.textSize = 9.5f
+                    textPaint.textAlign = Paint.Align.RIGHT
+                    canvas.drawText("Continued on Page ${globalPageNum + 1}...", rightMargin, 566f, textPaint)
+                }
+
+                pdfDocument.finishPage(page)
+            }
+        }
+        }
+
+        val dir = File(context.cacheDir, "reports_pdf")
+        if (!dir.exists()) dir.mkdirs()
+        val firstSampleDate = sortedReports.firstOrNull()?.date ?: ""
+        val empSuffix = buildEmployeeFileSuffix(employeeName)
+        val tagSuffix = if (!fileTag.isNullOrBlank()) "_${fileTag.trim()}" else ""
+        val filePrefix = if (monthGroups.size > 1) {
+            getYearOnly(firstSampleDate)
+        } else {
+            formatEnglishMonthYear(getMonthYearTitle(firstSampleDate))
+        }
+        val file = File(dir, "${filePrefix}${empSuffix}${tagSuffix}_Food_Allowance.pdf")
+        FileOutputStream(file).use { pdfDocument.writeTo(it) }
+        pdfDocument.close()
+        return file
+    }
+
+    private data class YearlyMonthAllowanceRow(
+        val srNo: Int,
+        val monthLabel: String,
+        val otAmount: Int,
+        val isOtPaid: Boolean,
+        val otPaidDate: String?,
+        val foodAmount: Int,
+        val isFoodPaid: Boolean,
+        val foodPaidDate: String?
+    )
+
+    fun createYearlyAllowancePaidUnpaidPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        year: Int,
+        otRate: Double,
+        foodRate: Double,
+        employeeNameFilter: String? = null
+    ): File {
+        val pdfDocument = PdfDocument()
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val oldEnglishFont = getOldEnglishFont(context)
+        val logoBitmap = getScaledLogoBitmap(context)
+
+        val staffRepo = StaffRepository(context)
+        val allStaffMembers = staffRepo.getStaffMembers()
+        val paidPrefs = context.getSharedPreferences(AllowancePaidStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val dateRateOverrides = AllowanceRateStore.getOverridesByDateMap(context)
+
+        val yearReports = reports.filter { report ->
+            normalizePdfDigits(report.date).split("-").getOrNull(2)?.toIntOrNull() == year
+        }
+
+        val targetEmployees: List<String> = if (!employeeNameFilter.isNullOrBlank()) {
+            listOf(employeeNameFilter.trim())
+        } else {
+            val list = allStaffMembers
+                .filter { it.isActive }
+                .map { it.fullName }
+                .toMutableList()
+            yearReports.forEach { report ->
+                listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).forEach { raw ->
+                    raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }.forEach { entry ->
+                        val base = extractBaseGuardName(entry)
+                        if (base.isNotBlank() && list.none { EmployeeNameMapper.matchesSamePerson(it, base) }) {
+                            list.add(base)
+                        }
+                    }
+                }
+            }
+            list.ifEmpty {
+                allStaffMembers.firstOrNull()?.fullName?.let { listOf(it) }
+                    ?: listOf("श्री. सचिन रमेश नर")
+            }
+        }
+
+        val reportsByMonth = yearReports.groupBy { getMonthKey(normalizePdfDigits(it.date)) }
+        val shortMonthNames = arrayOf(
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+            "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        )
+
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 35f
+        val contentWidth = pageWidth - (margin * 2f) // 525f
+        val rightMargin = margin + contentWidth // 560f
+        val centerX = pageWidth / 2f
+
+        val navyColor = Color.rgb(27, 54, 93)
+        val titleColor = Color.rgb(20, 42, 76)
+        val darkRedColor = Color.rgb(139, 0, 0)
+        val unpaidRedColor = Color.rgb(198, 40, 40)
+        val paidGreenColor = Color.rgb(27, 125, 58)
+        val mutedTextColor = Color.rgb(100, 116, 139)
+
+        val wSr = 46f
+        val wMonth = 82f
+        val wOtAmt = 92f
+        val wOtDate = 105f
+        val wFoodAmt = 92f
+        val wFoodDate = contentWidth - (wSr + wMonth + wOtAmt + wOtDate + wFoodAmt) // 108f
+
+        val xSr = margin
+        val xMonth = xSr + wSr
+        val xOtAmt = xMonth + wMonth
+        val xOtDate = xOtAmt + wOtAmt
+        val xFoodAmt = xOtDate + wOtDate
+        val xFoodDate = xFoodAmt + wFoodAmt
+
+        try {
+            targetEmployees.forEachIndexed { pageIndex, empRawName ->
+                val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageIndex + 1).create()
+                val page = pdfDocument.startPage(pageInfo)
+                val canvas = page.canvas
+
+                val matchedMember = allStaffMembers.firstOrNull {
+                    EmployeeNameMapper.matchesSamePerson(it.fullName, empRawName)
+                }
+                val marathiName = EmployeeNameMapper.toMarathiPdfName(matchedMember?.fullName ?: empRawName)
+                val empNo = matchedMember?.employeeNo?.takeIf { it.isNotBlank() }
+                    ?: matchedMember?.id?.takeIf { it.isNotBlank() }
+                    ?: "-"
+
+                val strokePaint = Paint().apply {
+                    isAntiAlias = true
+                    style = Paint.Style.STROKE
+                    color = Color.BLACK
+                    strokeWidth = 1.0f
+                }
+                val fillPaint = Paint().apply {
+                    isAntiAlias = true
+                    style = Paint.Style.FILL
+                }
+                val textPaint = Paint().apply {
+                    isAntiAlias = true
+                    color = Color.BLACK
+                    typeface = tiroFont
+                }
+
+                // 1. Official College Header (Matches Monthly PDF Cover Header)
+                var y = 20f
+                if (logoBitmap != null) {
+                    val logoHeight = 60f
+                    val logoWidth = logoHeight * (logoBitmap.width.toFloat() / logoBitmap.height.toFloat())
+                    val logoRect = RectF(margin + 2f, y + 1f, margin + 2f + logoWidth, y + 1f + logoHeight)
+                    val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    canvas.drawBitmap(logoBitmap, null, logoRect, bitmapPaint)
+                }
+
+                textPaint.textAlign = Paint.Align.CENTER
+                textPaint.typeface = oldEnglishFont
+                textPaint.color = Color.BLACK
+                textPaint.textSize = 22.5f
+                canvas.drawText("University of Mumbai", centerX, y + 17f, textPaint)
+                y += 20f
+
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = navyColor
+                textPaint.textSize = 14.5f
+                canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 11f, textPaint)
+                y += 15f
+
+                textPaint.typeface = tiroFont
+                textPaint.color = navyColor
+                textPaint.textSize = 10.5f
+                canvas.drawText("( RUSA and Govt. of Maharashtra Funded Model Degree College)", centerX, y + 9.5f, textPaint)
+                y += 14f
+
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = darkRedColor
+                textPaint.textSize = 11.5f
+                canvas.drawText("VIGILANCE AND DISASTER MANAGEMENT CELL", centerX, y + 10.5f, textPaint)
+                y += 16f
+
+                strokePaint.color = navyColor
+                strokePaint.strokeWidth = 1.5f
+                canvas.drawLine(margin, y, rightMargin, y, strokePaint)
+
+                // 2. Marathi Yearly Register Title
+                y += 24f
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = titleColor
+                textPaint.textSize = 14.5f
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(
+                    "सुरक्षारक्षक ओव्हरटाईम व जेवण भत्ता - जमा व थकबाकी नोंदवही $year",
+                    centerX,
+                    y,
+                    textPaint
+                )
+
+                // 3. Employee Info Row (Name | Designation | Emp No.)
+                y += 22f
+                textPaint.typeface = tiroFont
+                textPaint.color = Color.BLACK
+                textPaint.textSize = 10.5f
+
+                val empNameLine = "कर्मचाऱ्यांचे नाव : $marathiName"
+                textPaint.textAlign = Paint.Align.LEFT
+                var nameSize = 10.5f
+                textPaint.textSize = nameSize
+                while (nameSize > 7.5f && textPaint.measureText(empNameLine) > 222f) {
+                    nameSize -= 0.4f
+                    textPaint.textSize = nameSize
+                }
+                canvas.drawText(empNameLine, margin, y, textPaint)
+
+                textPaint.textSize = 10.5f
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("पद : सुरक्षारक्षक", centerX + 12f, y, textPaint)
+
+                textPaint.textAlign = Paint.Align.RIGHT
+                canvas.drawText("कर्मचारी क्र. : $empNo", rightMargin, y, textPaint)
+
+                // 4. Compute 12 Monthly Rows
+                var totalOtAmt = 0
+                var totalFoodAmt = 0
+                var totalPaidAmt = 0
+                var totalUnpaidAmt = 0
+
+                val monthRows = (1..12).map { monthNum ->
+                    val monthKey = String.format(Locale.US, "%02d-%04d", monthNum, year)
+                    val mReports = reportsByMonth[monthKey].orEmpty()
+                    var mOtDouble = 0.0
+                    var mFoodDouble = 0.0
+                    mReports.forEach { report ->
+                        val dayCount = listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).sumOf { raw ->
+                            raw.split("\n")
+                                .map { it.trim() }
+                                .count { entry ->
+                                    entry.isNotBlank() && EmployeeNameMapper.matchesRawEntry(entry, empRawName)
+                                }
+                        }
+                        if (dayCount > 0) {
+                            val dOt = AllowanceRateStore.resolveOtRate(report.date, empRawName, otRate, dateRateOverrides)
+                            val dFood = AllowanceRateStore.resolveFoodRate(report.date, empRawName, foodRate, dateRateOverrides)
+                            mOtDouble += dayCount * dOt
+                            mFoodDouble += dayCount * dFood
+                        }
+                    }
+                    val mOtAmt = mOtDouble.roundToInt()
+                    val mFoodAmt = mFoodDouble.roundToInt()
+                    val (isOtPaid, otPaidDate) = AllowancePaidStore.readAllowancePaidState(
+                        prefs = paidPrefs,
+                        isFood = false,
+                        monthKey = monthKey,
+                        employeeName = empRawName
+                    )
+                    val (isFoodPaid, foodPaidDate) = AllowancePaidStore.readAllowancePaidState(
+                        prefs = paidPrefs,
+                        isFood = true,
+                        monthKey = monthKey,
+                        employeeName = empRawName
+                    )
+
+                    totalOtAmt += mOtAmt
+                    totalFoodAmt += mFoodAmt
+                    if (mOtAmt > 0) {
+                        if (isOtPaid) totalPaidAmt += mOtAmt else totalUnpaidAmt += mOtAmt
+                    }
+                    if (mFoodAmt > 0) {
+                        if (isFoodPaid) totalPaidAmt += mFoodAmt else totalUnpaidAmt += mFoodAmt
+                    }
+
+                    YearlyMonthAllowanceRow(
+                        srNo = monthNum,
+                        monthLabel = "${shortMonthNames[monthNum - 1]} $year",
+                        otAmount = mOtAmt,
+                        isOtPaid = isOtPaid,
+                        otPaidDate = otPaidDate,
+                        foodAmount = mFoodAmt,
+                        isFoodPaid = isFoodPaid,
+                        foodPaidDate = foodPaidDate
+                    )
+                }
+
+                // 5. Draw 6-Column Bordered Table (Header + 12 Months + Total Row)
+                val tableTop = y + 18f
+                val headerH = 32f
+                val rowH = 26f
+                val totalBodyRows = 13 // 12 months + 1 Total
+                val tableBottom = tableTop + headerH + (totalBodyRows * rowH)
+
+                strokePaint.color = Color.BLACK
+                strokePaint.strokeWidth = 1.4f
+                canvas.drawRect(margin, tableTop, rightMargin, tableBottom, strokePaint)
+
+                strokePaint.strokeWidth = 1.2f
+                canvas.drawLine(margin, tableTop + headerH, rightMargin, tableTop + headerH, strokePaint)
+
+                strokePaint.strokeWidth = 0.9f
+                listOf(xMonth, xOtAmt, xOtDate, xFoodAmt, xFoodDate).forEach { colX ->
+                    canvas.drawLine(colX, tableTop, colX, tableBottom, strokePaint)
+                }
+
+                // Header Labels
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = Color.BLACK
+                textPaint.textSize = 10.5f
+                textPaint.textAlign = Paint.Align.CENTER
+                val headerBaseY = tableTop + 20f
+                canvas.drawText("Sr. No.", xSr + wSr / 2f, headerBaseY, textPaint)
+                canvas.drawText("Month", xMonth + wMonth / 2f, headerBaseY, textPaint)
+                canvas.drawText("OT Amount", xOtAmt + wOtAmt / 2f, headerBaseY, textPaint)
+                canvas.drawText("OT Paid Date", xOtDate + wOtDate / 2f, headerBaseY, textPaint)
+                canvas.drawText("Food Amount", xFoodAmt + wFoodAmt / 2f, headerBaseY, textPaint)
+                canvas.drawText("Food Paid Date", xFoodDate + wFoodDate / 2f, headerBaseY, textPaint)
+
+                // Month Rows (1..12)
+                var curRowTop = tableTop + headerH
+                monthRows.forEachIndexed { idx, row ->
+                    val textY = curRowTop + 17f
+                    val otHasAmt = row.otAmount > 0
+                    val foodHasAmt = row.foodAmount > 0
+                    val hasAnyUnpaid = (otHasAmt && !row.isOtPaid) || (foodHasAmt && !row.isFoodPaid)
+                    val hasAnyPaid = (otHasAmt && row.isOtPaid) || (foodHasAmt && row.isFoodPaid)
+
+                    val srMonthColor = when {
+                        hasAnyUnpaid -> unpaidRedColor
+                        hasAnyPaid -> paidGreenColor
+                        else -> Color.BLACK
+                    }
+
+                    textPaint.typeface = tiroFont
+                    textPaint.textSize = 10.2f
+                    textPaint.textAlign = Paint.Align.CENTER
+
+                    textPaint.color = srMonthColor
+                    canvas.drawText(row.srNo.toString(), xSr + wSr / 2f, textY, textPaint)
+                    canvas.drawText(row.monthLabel, xMonth + wMonth / 2f, textY, textPaint)
+
+                    // OT Amount & OT Paid Date
+                    val otAmtText = if (otHasAmt) "₹${row.otAmount}/-" else "-"
+                    val otStatusText = when {
+                        !otHasAmt -> "-"
+                        row.isOtPaid -> row.otPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
+                        else -> "Unpaid"
+                    }
+                    val otColor = when {
+                        !otHasAmt -> Color.BLACK
+                        row.isOtPaid -> paidGreenColor
+                        else -> unpaidRedColor
+                    }
+                    textPaint.color = otColor
+                    canvas.drawText(otAmtText, xOtAmt + wOtAmt / 2f, textY, textPaint)
+                    drawFittedCenteredText(
+                        canvas = canvas,
+                        text = otStatusText,
+                        centerX = xOtDate + wOtDate / 2f,
+                        baselineY = textY,
+                        maxWidth = wOtDate - 8f,
+                        baseSize = 10.2f,
+                        paint = textPaint
+                    )
+
+                    // Food Amount & Food Paid Date
+                    val foodAmtText = if (foodHasAmt) "₹${row.foodAmount}/-" else "-"
+                    val foodStatusText = when {
+                        !foodHasAmt -> "-"
+                        row.isFoodPaid -> row.foodPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
+                        else -> "Unpaid"
+                    }
+                    val foodColor = when {
+                        !foodHasAmt -> Color.BLACK
+                        row.isFoodPaid -> paidGreenColor
+                        else -> unpaidRedColor
+                    }
+                    textPaint.color = foodColor
+                    canvas.drawText(foodAmtText, xFoodAmt + wFoodAmt / 2f, textY, textPaint)
+                    drawFittedCenteredText(
+                        canvas = canvas,
+                        text = foodStatusText,
+                        centerX = xFoodDate + wFoodDate / 2f,
+                        baselineY = textY,
+                        maxWidth = wFoodDate - 8f,
+                        baseSize = 10.2f,
+                        paint = textPaint
+                    )
+
+                    curRowTop += rowH
+                    strokePaint.color = Color.BLACK
+                    strokePaint.strokeWidth = if (idx == 11) 1.2f else 0.9f
+                    canvas.drawLine(margin, curRowTop, rightMargin, curRowTop, strokePaint)
+                }
+
+                // Total Row (Row 13)
+                val totalTextY = curRowTop + 17f
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = Color.BLACK
+                textPaint.textSize = 10.5f
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("Total", xMonth + wMonth / 2f, totalTextY, textPaint)
+                canvas.drawText("₹$totalOtAmt/-", xOtAmt + wOtAmt / 2f, totalTextY, textPaint)
+                canvas.drawText("₹$totalFoodAmt/-", xFoodAmt + wFoodAmt / 2f, totalTextY, textPaint)
+
+                // 6. Summary Pill below Table
+                val grandTotal = totalOtAmt + totalFoodAmt
+                val pillTop = tableBottom + 22f
+                val pillHeight = 46f
+                val pillRect = RectF(margin, pillTop, rightMargin, pillTop + pillHeight)
+
+                fillPaint.color = Color.rgb(238, 244, 251)
+                canvas.drawRoundRect(pillRect, 10f, 10f, fillPaint)
+                strokePaint.color = navyColor
+                strokePaint.strokeWidth = 1.2f
+                canvas.drawRoundRect(pillRect, 10f, 10f, strokePaint)
+
+                // Gold ₹ Coin Icon
+                val coinCenterX = margin + 21f
+                val coinCenterY = pillTop + 16.5f
+                fillPaint.color = Color.rgb(245, 194, 66)
+                canvas.drawCircle(coinCenterX, coinCenterY, 7.5f, fillPaint)
+                strokePaint.color = Color.rgb(180, 125, 10)
+                strokePaint.strokeWidth = 0.9f
+                canvas.drawCircle(coinCenterX, coinCenterY, 7.5f, strokePaint)
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = Color.rgb(102, 60, 0)
+                textPaint.textSize = 9.5f
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("₹", coinCenterX, coinCenterY + 3.2f, textPaint)
+
+                // Summary Text Line 1
+                val summaryX = margin + 35f
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = titleColor
+                textPaint.textSize = 11.5f
+                textPaint.textAlign = Paint.Align.LEFT
+                canvas.drawText(
+                    "वर्षभरातील एकूण देय भत्ता (ओटी + जेवण भत्ता): ₹${formatInrNumber(grandTotal)}/-",
+                    summaryX,
+                    pillTop + 20f,
+                    textPaint
+                )
+
+                // Summary Text Line 2 (Paid vs Unpaid)
+                textPaint.textSize = 10f
+                val paidSegment = "जमा (Paid): ₹${formatInrNumber(totalPaidAmt)}/-"
+                val sepSegment = "   |   "
+                val unpaidSegment = "थकबाकी (Unpaid): ₹${formatInrNumber(totalUnpaidAmt)}/-"
+                var line2X = summaryX
+                textPaint.color = paidGreenColor
+                canvas.drawText(paidSegment, line2X, pillTop + 37f, textPaint)
+                line2X += textPaint.measureText(paidSegment)
+                textPaint.color = mutedTextColor
+                canvas.drawText(sepSegment, line2X, pillTop + 37f, textPaint)
+                line2X += textPaint.measureText(sepSegment)
+                textPaint.color = unpaidRedColor
+                canvas.drawText(unpaidSegment, line2X, pillTop + 37f, textPaint)
+
+                // 7. Bottom-Right Page Number
+                textPaint.typeface = tiroFont
+                textPaint.color = mutedTextColor
+                textPaint.textSize = 9.5f
+                textPaint.textAlign = Paint.Align.RIGHT
+                canvas.drawText("${pageIndex + 1} of ${targetEmployees.size}", rightMargin, 824f, textPaint)
+
+                pdfDocument.finishPage(page)
+            }
+        } finally {
+            logoBitmap?.recycle()
+        }
+
+        val dir = File(context.cacheDir, "reports_pdf")
+        if (!dir.exists()) dir.mkdirs()
+        val empSuffix = if (!employeeNameFilter.isNullOrBlank()) {
+            buildEmployeeFileSuffix(EmployeeNameMapper.toEnglishDisplayName(employeeNameFilter))
+        } else {
+            "_All_Employees"
+        }
+        val file = File(dir, "${year}${empSuffix}_Yearly_Paid_Unpaid_Report.pdf")
+        FileOutputStream(file).use { pdfDocument.writeTo(it) }
+        pdfDocument.close()
+        return file
+    }
+
+    private fun buildEmployeeFileSuffix(employeeName: String?): String {
+        if (employeeName.isNullOrBlank()) return ""
+        val sanitized = employeeName.trim()
+            .replace(Regex("[\\\\/:*?\"<>|\\s]+"), "_")
+            .trim('_')
+        return if (sanitized.isNotBlank()) "_$sanitized" else ""
+    }
+
+    private fun formatInrNumber(amount: Int): String {
+        return NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN")).format(amount)
+    }
+
+    private fun numberToMarathiRupeesWords(amount: Int): String {
+        if (amount <= 0) return "शून्य रुपये मात्र"
+
+        val zeroToNinetyNine = arrayOf(
+            "", "एक", "दोन", "तीन", "चार", "पाच", "सहा", "सात", "आठ", "नऊ", "दहा",
+            "अकरा", "बारा", "तेरा", "चौदा", "पंधरा", "सोळा", "सतरा", "अठरा", "एकोणीस", "वीस",
+            "एकवीस", "बावीस", "तेवीस", "चोवीस", "पंचवीस", "सव्वीस", "सत्तावीस", "अठ्ठावीस", "एकोणतीस", "तीस",
+            "एकतीस", "बत्तीस", "तेहतीस", "चौतीस", "पस्तीस", "छत्तीस", "सदतीस", "अडतीस", "एकोणचाळीस", "चाळीस",
+            "एक्केचाळीस", "बेचाळीस", "त्रेचाळीस", "चव्वेचाळीस", "पंचेचाळीस", "सेहेचाळीस", "सत्तेचाळीस", "अठ्ठेचाळीस", "एकोणपन्नास", "पन्नास",
+            "एक्कावन्न", "बावन्न", "त्रेपन्न", "चोपन्न", "पंचावन्न", "छप्पन्न", "सत्तावन्न", "अठ्ठावन्न", "एकोणसाठ", "साठ",
+            "एकसष्ट", "बासष्ट", "त्रेसष्ट", "चौसष्ट", "पासष्ट", "सासष्ट", "सदसष्ट", "अडुसष्ट", "एकोणसत्तर", "सत्तर",
+            "एक्काहत्तर", "बाहत्तर", "त्र्याहत्तर", "चौऱ्याहत्तर", "पंच्याहत्तर", "शहात्तर", "सत्याहत्तर", "अठ्ठ्याहत्तर", "एकोणऐंशी", "ऐंशी",
+            "एक्क्याऐंशी", "ब्याऐंशी", "त्र्याऐंशी", "चौऱ्याऐंशी", "पंच्याऐंशी", "शहाऐंशी", "सत्त्याऐंशी", "अठ्ठ्याऐंशी", "एकोणनव्वद", "नव्वद",
+            "एक्क्याण्णव", "ब्याण्णव", "त्र्याण्णव", "चौऱ्याण्णव", "पंच्याण्णव", "शहाण्णव", "सत्त्याण्णव", "अठ्ठ्याण्णव", "नव्व्याण्णव"
+        )
+
+        val hundredsPrefix = arrayOf(
+            "", "एकशे", "दोनशे", "तीनशे", "चारशे", "पाचशे", "सहाशे", "सातशे", "आठशे", "नऊशे"
+        )
+
+        fun belowThousand(n: Int): String {
+            if (n <= 0) return ""
+            if (n == 100) return "शंभर"
+            val h = n / 100
+            val rem = n % 100
+            val parts = mutableListOf<String>()
+            if (h > 0) parts.add(hundredsPrefix[h])
+            if (rem > 0) parts.add(zeroToNinetyNine[rem])
+            return parts.joinToString(" ")
+        }
+
+        val words = mutableListOf<String>()
+        var rem = amount
+        if (rem >= 10000000) {
+            val crore = rem / 10000000
+            words.add("${belowThousand(crore)} कोटी")
+            rem %= 10000000
+        }
+        if (rem >= 100000) {
+            val lakh = rem / 100000
+            words.add("${belowThousand(lakh)} लाख")
+            rem %= 100000
+        }
+        if (rem >= 1000) {
+            val thousand = rem / 1000
+            words.add("${belowThousand(thousand)} हजार")
+            rem %= 1000
+        }
+        if (rem > 0) {
+            words.add(belowThousand(rem))
+        }
+
+        return "${words.joinToString(" ")} रुपये मात्र"
+    }
+
+    // --- Public Holiday & Special Leave A4 Portrait PDF ---
+
+    fun generateAndOpenPublicHolidaySpecialLeavePdf(
+        context: Context,
+        summary: EmployeeHolidayLeaveSummary
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "सार्वजनिक व विशेष रजा PDF उघडत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createPublicHolidaySpecialLeavePdf(context, summary)
+            withContext(Dispatchers.Main) {
+                openPdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndSharePublicHolidaySpecialLeavePdf(
+        context: Context,
+        summary: EmployeeHolidayLeaveSummary
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "PDF शेअर करण्यासाठी तयार होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createPublicHolidaySpecialLeavePdf(context, summary)
+            withContext(Dispatchers.Main) {
+                sharePdfFile(context, pdfFile)
+            }
+        }
+    }
+
+    fun generateAndDownloadPublicHolidaySpecialLeavePdf(
+        context: Context,
+        summary: EmployeeHolidayLeaveSummary
+    ) {
+        clearOldCachePdfs(context)
+        Toast.makeText(context, "सार्वजनिक व विशेष रजा PDF डाउनलोड होत आहे...", Toast.LENGTH_SHORT).show()
+        CoroutineScope(Dispatchers.IO).launch {
+            val pdfFile = createPublicHolidaySpecialLeavePdf(context, summary)
+            val saved = savePdfToDownloads(context, pdfFile)
+            withContext(Dispatchers.Main) {
+                if (saved) {
+                    Toast.makeText(context, "${pdfFile.name} Downloads मध्ये सेव्ह झाली!", Toast.LENGTH_LONG).show()
+                } else {
+                    Toast.makeText(context, "PDF डाउनलोड करताना त्रुटी आली.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun drawFittedLeftText(
+        canvas: Canvas,
+        text: String,
+        startX: Float,
+        baselineY: Float,
+        maxWidth: Float,
+        baseSize: Float,
+        paint: Paint
+    ) {
+        val originalSize = paint.textSize
+        val originalAlign = paint.textAlign
+        paint.textAlign = Paint.Align.LEFT
+        var size = baseSize
+        paint.textSize = size
+        while (size > 6.5f && paint.measureText(text) > maxWidth) {
+            size -= 0.4f
+            paint.textSize = size
+        }
+        canvas.drawText(text, startX, baselineY, paint)
+        paint.textSize = originalSize
+        paint.textAlign = originalAlign
+    }
+
+    fun createPublicHolidaySpecialLeavePdf(
+        context: Context,
+        summary: EmployeeHolidayLeaveSummary
+    ): File {
+        val pdfDocument = PdfDocument()
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val oldEnglishFont = getOldEnglishFont(context)
+        val logoBitmap = getScaledLogoBitmap(context)
+
+        val pageWidth = 595
+        val pageHeight = 842
+        val margin = 32f
+        val contentWidth = pageWidth - (margin * 2f) // 531f
+        val rightMargin = margin + contentWidth // 563f
+        val centerX = pageWidth / 2f
+
+        val navyColor = Color.rgb(27, 54, 93)
+        val darkNavyColor = Color.rgb(20, 42, 76)
+        val orangeColor = Color.rgb(230, 81, 0)
+        val darkRedColor = Color.rgb(139, 0, 0)
+        val availedGreenColor = Color.rgb(27, 125, 58)
+        val lightBlueFill = Color.rgb(238, 244, 251)
+        val lightOrangeFill = Color.rgb(255, 244, 229)
+        val lightRowTint = Color.rgb(248, 250, 253)
+        val mutedTextColor = Color.rgb(100, 116, 139)
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            color = Color.BLACK
+            strokeWidth = 0.9f
+        }
+        val fillPaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.FILL
+        }
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+            typeface = tiroFont
+        }
+
+        val marathiName = EmployeeNameMapper.toMarathiPdfName(summary.employeeName)
+        val englishName = EmployeeNameMapper.toEnglishDisplayName(summary.employeeName)
+        val staffDisplay = if (marathiName != englishName) {
+            "$marathiName ($englishName)"
+        } else {
+            englishName
+        }
+
+        val pages = mutableListOf<PdfDocument.Page>()
+        var currentPageNumber = 0
+        lateinit var currentPage: PdfDocument.Page
+        lateinit var canvas: Canvas
+
+        fun drawHeader(isContinuation: Boolean): Float {
+            var y = 18f
+            if (logoBitmap != null) {
+                val logoHeight = 54f
+                val logoWidth = logoHeight * (logoBitmap.width.toFloat() / logoBitmap.height.toFloat())
+                val logoRect = RectF(margin + 2f, y + 2f, margin + 2f + logoWidth, y + 2f + logoHeight)
+                val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                canvas.drawBitmap(logoBitmap, null, logoRect, bitmapPaint)
+            }
+
+            textPaint.textAlign = Paint.Align.CENTER
+            textPaint.typeface = oldEnglishFont
+            textPaint.color = Color.BLACK
+            textPaint.textSize = 21f
+            canvas.drawText("University of Mumbai", centerX, y + 16f, textPaint)
+            y += 19f
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = navyColor
+            textPaint.textSize = 13.5f
+            canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 10f, textPaint)
+            y += 14f
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = darkRedColor
+            textPaint.textSize = 12.5f
+            canvas.drawText("दक्षता आणि आपत्ती व्यवस्थापन कक्ष", centerX, y + 11f, textPaint)
+            y += 16f
+
+            strokePaint.color = navyColor
+            strokePaint.strokeWidth = 1.6f
+            canvas.drawLine(margin, y, rightMargin, y, strokePaint)
+            strokePaint.color = orangeColor
+            strokePaint.strokeWidth = 1.0f
+            canvas.drawLine(margin, y + 2.5f, rightMargin, y + 2.5f, strokePaint)
+            y += 12f
+
+            // Title Pill
+            val titleBoxRect = RectF(margin, y, rightMargin, y + 24f)
+            fillPaint.color = lightBlueFill
+            canvas.drawRoundRect(titleBoxRect, 6f, 6f, fillPaint)
+            strokePaint.color = navyColor
+            strokePaint.strokeWidth = 0.9f
+            canvas.drawRoundRect(titleBoxRect, 6f, 6f, strokePaint)
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = darkNavyColor
+            textPaint.textSize = 12f
+            textPaint.textAlign = Paint.Align.CENTER
+            val titleSuffix = if (isContinuation) " (पुढे चालू)" else ""
+            canvas.drawText(
+                "सन ${summary.yearKey} वर्षातील सार्वजनिक रजा व विशेष रजेचा तपशील$titleSuffix",
+                centerX,
+                y + 16f,
+                textPaint
+            )
+            y += 30f
+
+            // Staff Info Box
+            val infoRect = RectF(margin, y, rightMargin, y + 28f)
+            fillPaint.color = Color.WHITE
+            canvas.drawRoundRect(infoRect, 6f, 6f, fillPaint)
+            strokePaint.color = navyColor
+            strokePaint.strokeWidth = 0.9f
+            canvas.drawRoundRect(infoRect, 6f, 6f, strokePaint)
+
+            // Orange left strip
+            fillPaint.color = orangeColor
+            canvas.drawRoundRect(RectF(margin, y, margin + 4f, y + 28f), 3f, 3f, fillPaint)
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = Color.BLACK
+            drawFittedLeftText(
+                canvas = canvas,
+                text = "Security Staff Name : $staffDisplay",
+                startX = margin + 10f,
+                baselineY = y + 18f,
+                maxWidth = contentWidth - 175f,
+                baseSize = 10.5f,
+                paint = textPaint
+            )
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = navyColor
+            textPaint.textSize = 10.5f
+            textPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(
+                "Employee No. : ${summary.employeeNo}",
+                rightMargin - 10f,
+                y + 18f,
+                textPaint
+            )
+            y += 38f
+            return y
+        }
+
+        fun startNewPage(isContinuation: Boolean): Float {
+            if (currentPageNumber > 0) {
+                // Draw continued note at bottom
+                textPaint.typeface = tiroFont
+                textPaint.color = mutedTextColor
+                textPaint.textSize = 9f
+                textPaint.textAlign = Paint.Align.RIGHT
+                canvas.drawText("Continued on Page ${currentPageNumber + 1}...", rightMargin, 825f, textPaint)
+                pdfDocument.finishPage(currentPage)
+            }
+            currentPageNumber++
+            val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, currentPageNumber).create()
+            currentPage = pdfDocument.startPage(pageInfo)
+            pages.add(currentPage)
+            canvas = currentPage.canvas
+            return drawHeader(isContinuation)
+        }
+
+        try {
+            var y = startNewPage(isContinuation = false)
+
+            // --- SECTION 1: PUBLIC HOLIDAY DETAILS TABLE ---
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = navyColor
+            textPaint.textSize = 11.5f
+            textPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(
+                "1. सार्वजनिक रजा तपशील (Public Holiday Details - ${summary.yearKey})",
+                margin,
+                y + 10f,
+                textPaint
+            )
+            y += 16f
+
+            // Columns sum = 531f
+            val wPhSr = 30f
+            val wPhName = 165f
+            val wPhDate = 78f
+            val wPhDay = 82f
+            val wPhAvailedDate = 94f
+            val wPhAvailedDay = contentWidth - (wPhSr + wPhName + wPhDate + wPhDay + wPhAvailedDate) // 82f
+
+            val xPhSr = margin
+            val xPhName = xPhSr + wPhSr
+            val xPhDate = xPhName + wPhName
+            val xPhDay = xPhDate + wPhDate
+            val xPhAvailedDate = xPhDay + wPhDay
+            val xPhAvailedDay = xPhAvailedDate + wPhAvailedDate
+
+            fun drawPhTableHeader(topY: Float): Float {
+                val headerH = 24f
+                fillPaint.color = navyColor
+                canvas.drawRect(margin, topY, rightMargin, topY + headerH, fillPaint)
+                strokePaint.color = Color.BLACK
+                strokePaint.strokeWidth = 0.9f
+                canvas.drawRect(margin, topY, rightMargin, topY + headerH, strokePaint)
+
+                listOf(xPhName, xPhDate, xPhDay, xPhAvailedDate, xPhAvailedDay).forEach { colX ->
+                    canvas.drawLine(colX, topY, colX, topY + headerH, strokePaint)
+                }
+
+                textPaint.typeface = tiroBoldFont
+                textPaint.color = Color.WHITE
+                val baseLine = topY + 15.5f
+                drawFittedCenteredText(canvas, "Sr.", xPhSr + wPhSr / 2f, baseLine, wPhSr - 4f, 9f, textPaint)
+                drawFittedCenteredText(canvas, "Holiday Name", xPhName + wPhName / 2f, baseLine, wPhName - 6f, 9.5f, textPaint)
+                drawFittedCenteredText(canvas, "Holiday Date", xPhDate + wPhDate / 2f, baseLine, wPhDate - 4f, 9f, textPaint)
+                drawFittedCenteredText(canvas, "Day", xPhDay + wPhDay / 2f, baseLine, wPhDay - 4f, 9f, textPaint)
+                drawFittedCenteredText(canvas, "Leave Availed Date", xPhAvailedDate + wPhAvailedDate / 2f, baseLine, wPhAvailedDate - 4f, 8.8f, textPaint)
+                drawFittedCenteredText(canvas, "Day", xPhAvailedDay + wPhAvailedDay / 2f, baseLine, wPhAvailedDay - 4f, 9f, textPaint)
+                return topY + headerH
+            }
+
+            y = drawPhTableHeader(y)
+            val phRowH = 19f
+
+            if (summary.holidays.isEmpty()) {
+                strokePaint.color = Color.BLACK
+                strokePaint.strokeWidth = 0.8f
+                canvas.drawRect(margin, y, rightMargin, y + phRowH, strokePaint)
+                textPaint.typeface = tiroFont
+                textPaint.color = mutedTextColor
+                textPaint.textSize = 9.5f
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText(
+                    "या वर्षासाठी कोणतीही सार्वजनिक सुट्टी नोंदवलेली नाही (No Public Holidays Recorded)",
+                    centerX,
+                    y + 13f,
+                    textPaint
+                )
+                y += phRowH
+            } else {
+                summary.holidays.forEachIndexed { idx, entry ->
+                    if (y + phRowH > 790f) {
+                        y = startNewPage(isContinuation = true)
+                        textPaint.typeface = tiroBoldFont
+                        textPaint.color = navyColor
+                        textPaint.textSize = 11f
+                        textPaint.textAlign = Paint.Align.LEFT
+                        canvas.drawText("1. सार्वजनिक रजा तपशील (पुढे चालू)", margin, y + 10f, textPaint)
+                        y += 16f
+                        y = drawPhTableHeader(y)
+                    }
+
+                    if (idx % 2 == 1) {
+                        fillPaint.color = lightRowTint
+                        canvas.drawRect(margin, y, rightMargin, y + phRowH, fillPaint)
+                    }
+                    strokePaint.color = Color.BLACK
+                    strokePaint.strokeWidth = 0.75f
+                    canvas.drawRect(margin, y, rightMargin, y + phRowH, strokePaint)
+                    listOf(xPhName, xPhDate, xPhDay, xPhAvailedDate, xPhAvailedDay).forEach { colX ->
+                        canvas.drawLine(colX, y, colX, y + phRowH, strokePaint)
+                    }
+
+                    val rowBaseY = y + 13f
+                    val srText = String.format(Locale.US, "%02d", idx + 1)
+                    val holidayEngDay = entry.holiday.resolvedEnglishDay()
+                    val holidayMarDay = entry.holiday.resolvedMarathiDay()
+                    val holidayDayText = if (holidayEngDay.isNotBlank() && holidayMarDay.isNotBlank()) {
+                        "$holidayEngDay ($holidayMarDay)"
+                    } else {
+                        entry.holiday.dayName.ifBlank { "-" }
+                    }
+                    val availedDateText = entry.availedDate.ifBlank { "Pending" }
+                    val availedDayText = if (entry.isAvailed) {
+                        "${entry.availedDayEnglish} (${entry.availedDayMarathi})"
+                    } else {
+                        "-"
+                    }
+
+                    textPaint.typeface = tiroFont
+                    textPaint.color = Color.BLACK
+                    drawFittedCenteredText(canvas, srText, xPhSr + wPhSr / 2f, rowBaseY, wPhSr - 4f, 9f, textPaint)
+                    drawFittedLeftText(canvas, entry.holiday.name, xPhName + 5f, rowBaseY, wPhName - 10f, 9.2f, textPaint)
+                    drawFittedCenteredText(canvas, entry.holiday.date, xPhDate + wPhDate / 2f, rowBaseY, wPhDate - 4f, 9f, textPaint)
+                    drawFittedCenteredText(canvas, holidayDayText, xPhDay + wPhDay / 2f, rowBaseY, wPhDay - 4f, 8.4f, textPaint)
+
+                    textPaint.typeface = if (entry.isAvailed) tiroBoldFont else tiroFont
+                    textPaint.color = if (entry.isAvailed) availedGreenColor else orangeColor
+                    drawFittedCenteredText(canvas, availedDateText, xPhAvailedDate + wPhAvailedDate / 2f, rowBaseY, wPhAvailedDate - 4f, 9f, textPaint)
+                    textPaint.typeface = tiroFont
+                    textPaint.color = if (entry.isAvailed) Color.BLACK else mutedTextColor
+                    drawFittedCenteredText(canvas, availedDayText, xPhAvailedDay + wPhAvailedDay / 2f, rowBaseY, wPhAvailedDay - 4f, 8.4f, textPaint)
+
+                    y += phRowH
+                }
+            }
+
+            val phAvailedTotal = summary.holidays.count { it.isAvailed }
+            val phPendingTotal = summary.holidays.size - phAvailedTotal
+            y += 12f
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = darkNavyColor
+            textPaint.textSize = 9.2f
+            textPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(
+                "Total Public Holidays: ${summary.holidays.size}   |   Availed: $phAvailedTotal   |   Pending: $phPendingTotal",
+                margin,
+                y,
+                textPaint
+            )
+            y += 18f
+
+            // --- SECTION 2: SPECIAL LEAVE DETAILS (01 to 10) ---
+            val specialHeaderAndTableHeight = 16f + 22f + (10 * 19f) + 46f // 274f
+            if (y + specialHeaderAndTableHeight > 745f) {
+                y = startNewPage(isContinuation = true)
+            }
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = navyColor
+            textPaint.textSize = 11.5f
+            textPaint.textAlign = Paint.Align.LEFT
+            canvas.drawText(
+                "2. विशेष रजा तपशील (Special Leave Details : 01 ते 10)",
+                margin,
+                y + 10f,
+                textPaint
+            )
+            y += 16f
+
+            // Special Leave Columns sum = 531f
+            val wSpSr = 38f
+            val wSpType = 163f
+            val wSpDate = 115f
+            val wSpDay = 130f
+            val wSpStatus = contentWidth - (wSpSr + wSpType + wSpDate + wSpDay) // 85f
+
+            val xSpSr = margin
+            val xSpType = xSpSr + wSpSr
+            val xSpDate = xSpType + wSpType
+            val xSpDay = xSpDate + wSpDate
+            val xSpStatus = xSpDay + wSpDay
+
+            val spHeaderH = 22f
+            fillPaint.color = navyColor
+            canvas.drawRect(margin, y, rightMargin, y + spHeaderH, fillPaint)
+            strokePaint.color = Color.BLACK
+            strokePaint.strokeWidth = 0.9f
+            canvas.drawRect(margin, y, rightMargin, y + spHeaderH, strokePaint)
+            listOf(xSpType, xSpDate, xSpDay, xSpStatus).forEach { colX ->
+                canvas.drawLine(colX, y, colX, y + spHeaderH, strokePaint)
+            }
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = Color.WHITE
+            val spHeadBase = y + 14.5f
+            drawFittedCenteredText(canvas, "Sr. No.", xSpSr + wSpSr / 2f, spHeadBase, wSpSr - 4f, 9f, textPaint)
+            drawFittedCenteredText(canvas, "Special Leave", xSpType + wSpType / 2f, spHeadBase, wSpType - 6f, 9.5f, textPaint)
+            drawFittedCenteredText(canvas, "Leave Availed Date", xSpDate + wSpDate / 2f, spHeadBase, wSpDate - 6f, 9.5f, textPaint)
+            drawFittedCenteredText(canvas, "Day", xSpDay + wSpDay / 2f, spHeadBase, wSpDay - 6f, 9.5f, textPaint)
+            drawFittedCenteredText(canvas, "Status", xSpStatus + wSpStatus / 2f, spHeadBase, wSpStatus - 6f, 9.5f, textPaint)
+            y += spHeaderH
+
+            val spRowH = 19f
+            summary.specialLeaves.forEachIndexed { idx, slot ->
+                if (idx % 2 == 1) {
+                    fillPaint.color = lightRowTint
+                    canvas.drawRect(margin, y, rightMargin, y + spRowH, fillPaint)
+                }
+                strokePaint.color = Color.BLACK
+                strokePaint.strokeWidth = 0.75f
+                canvas.drawRect(margin, y, rightMargin, y + spRowH, strokePaint)
+                listOf(xSpType, xSpDate, xSpDay, xSpStatus).forEach { colX ->
+                    canvas.drawLine(colX, y, colX, y + spRowH, strokePaint)
+                }
+
+                val rowBase = y + 13f
+                val srNoStr = String.format(Locale.US, "%02d", slot.slotNumber)
+                val dateStr = slot.availedDate.ifBlank { "-" }
+                val dayStr = if (slot.isAvailed) {
+                    "${slot.dayEnglish} (${slot.dayMarathi})"
+                } else {
+                    "-"
+                }
+                val statusStr = if (slot.isAvailed) "Availed" else "Available"
+
+                textPaint.typeface = tiroFont
+                textPaint.color = Color.BLACK
+                drawFittedCenteredText(canvas, srNoStr, xSpSr + wSpSr / 2f, rowBase, wSpSr - 4f, 9.2f, textPaint)
+                drawFittedLeftText(canvas, slot.label, xSpType + 8f, rowBase, wSpType - 14f, 9.4f, textPaint)
+
+                textPaint.typeface = if (slot.isAvailed) tiroBoldFont else tiroFont
+                textPaint.color = if (slot.isAvailed) darkNavyColor else mutedTextColor
+                drawFittedCenteredText(canvas, dateStr, xSpDate + wSpDate / 2f, rowBase, wSpDate - 6f, 9.2f, textPaint)
+
+                textPaint.typeface = tiroFont
+                textPaint.color = if (slot.isAvailed) Color.BLACK else mutedTextColor
+                drawFittedCenteredText(canvas, dayStr, xSpDay + wSpDay / 2f, rowBase, wSpDay - 6f, 8.8f, textPaint)
+
+                textPaint.typeface = if (slot.isAvailed) tiroBoldFont else tiroFont
+                textPaint.color = if (slot.isAvailed) orangeColor else availedGreenColor
+                drawFittedCenteredText(canvas, statusStr, xSpStatus + wSpStatus / 2f, rowBase, wSpStatus - 6f, 9f, textPaint)
+
+                y += spRowH
+            }
+
+            // Summary Pill (Special Leave Total: 10 | Availed Leave | Remaining Leave)
+            y += 12f
+            val summaryBoxRect = RectF(margin, y, rightMargin, y + 38f)
+            fillPaint.color = lightOrangeFill
+            canvas.drawRoundRect(summaryBoxRect, 8f, 8f, fillPaint)
+            strokePaint.color = orangeColor
+            strokePaint.strokeWidth = 1.1f
+            canvas.drawRoundRect(summaryBoxRect, 8f, 8f, strokePaint)
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = darkNavyColor
+            textPaint.textSize = 10.5f
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText(
+                "Special Leave Total : ${summary.totalSpecialLeaves}    |    Availed Leave : ${summary.availedSpecialLeaves}    |    Remaining Leave : ${summary.remainingSpecialLeaves}",
+                centerX,
+                y + 15.5f,
+                textPaint
+            )
+
+            textPaint.typeface = tiroFont
+            textPaint.color = Color.BLACK
+            textPaint.textSize = 9.3f
+            canvas.drawText(
+                "एकूण विशेष रजा : ${summary.totalSpecialLeaves}   |   घेतलेल्या रजा : ${summary.availedSpecialLeaves}   |   शिल्लक रजा : ${summary.remainingSpecialLeaves}",
+                centerX,
+                y + 30.5f,
+                textPaint
+            )
+
+            // Signature Footer on Final Page
+            val sigLineY = 800f
+            val sigTextY = 813f
+            strokePaint.color = Color.BLACK
+            strokePaint.strokeWidth = 0.9f
+            canvas.drawLine(margin + 10f, sigLineY, margin + 170f, sigLineY, strokePaint)
+            canvas.drawLine(rightMargin - 170f, sigLineY, rightMargin - 10f, sigLineY, strokePaint)
+
+            textPaint.typeface = tiroBoldFont
+            textPaint.color = Color.BLACK
+            textPaint.textSize = 9.5f
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("Security Staff Signature", margin + 90f, sigTextY, textPaint)
+            canvas.drawText("Assistant Security Officer", rightMargin - 90f, sigTextY, textPaint)
+
+            textPaint.typeface = tiroFont
+            textPaint.color = mutedTextColor
+            textPaint.textSize = 8.8f
+            textPaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText("Page $currentPageNumber", rightMargin, 829f, textPaint)
+
+            pdfDocument.finishPage(currentPage)
+        } finally {
+            logoBitmap?.recycle()
+        }
+
+        val dir = File(context.cacheDir, "reports_pdf")
+        if (!dir.exists()) dir.mkdirs()
+        val empSuffix = buildEmployeeFileSuffix(EmployeeNameMapper.toEnglishDisplayName(summary.employeeName))
+        val safeYear = summary.yearKey.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val file = File(dir, "${safeYear}${empSuffix}_Public_Holiday_Special_Leave.pdf")
+        FileOutputStream(file).use { pdfDocument.writeTo(it) }
+        pdfDocument.close()
+        return file
+    }
+}
