@@ -277,16 +277,8 @@ fun PdfBillsScreen(
         }
     }
 
-    var holidayYearTypeName by rememberSaveable { mutableStateOf(YearPeriodType.CALENDAR.name) }
-    val holidayYearType = remember(holidayYearTypeName) {
-        try {
-            YearPeriodType.valueOf(holidayYearTypeName)
-        } catch (_: Exception) {
-            YearPeriodType.CALENDAR
-        }
-    }
-    val holidayYearOptions = remember(holidayYearType, holidayLeaveSyncVersion) {
-        PublicHolidayLeaveStore.getYearOptions(context, holidayYearType)
+    val holidayYearOptions = remember(holidayLeaveSyncVersion) {
+        PublicHolidayLeaveStore.getYearOptions(context, YearPeriodType.CALENDAR)
     }
     var selectedHolidayYearKey by rememberSaveable {
         mutableStateOf("AUTO")
@@ -295,7 +287,6 @@ fun PdfBillsScreen(
 
     val holidayYearsForDisplay = remember(
         holidayYearOptions,
-        holidayYearType,
         selectedMonthKey,
         selectedHolidayYearKey
     ) {
@@ -305,15 +296,8 @@ fun PdfBillsScreen(
             holidayYearOptions.sortedByDescending { PublicHolidayLeaveStore.extractStartYear(it) }
         } else {
             val parts = normalizeDigits(selectedMonthKey).split("-")
-            val selectedMonth = parts.getOrNull(0)?.toIntOrNull() ?: LocalDate.now().monthValue
             val selectedYear = parts.getOrNull(1)?.toIntOrNull() ?: LocalDate.now().year
-            val targetKey = if (holidayYearType == YearPeriodType.ACADEMIC) {
-                val academicStart = if (selectedMonth < 6) selectedYear - 1 else selectedYear
-                PublicHolidayLeaveStore.formatAcademicYearKey(academicStart)
-            } else {
-                PublicHolidayLeaveStore.formatCalendarYearKey(selectedYear)
-            }
-            listOf(targetKey)
+            listOf(PublicHolidayLeaveStore.formatCalendarYearKey(selectedYear))
         }
     }
 
@@ -527,15 +511,10 @@ fun PdfBillsScreen(
                     if (section == PdfBillSection.HOLIDAY_SPECIAL_LEAVE && lockedStaffMember != null) {
                         item(key = "${section.name}_year_mode_card") {
                             HolidayYearModeSelectorCard(
-                                selectedType = holidayYearType,
                                 selectedYearKey = selectedHolidayYearKey,
                                 yearOptions = holidayYearOptions,
                                 dropdownExpanded = holidayYearDropdownExpanded,
                                 onDropdownExpandChange = { holidayYearDropdownExpanded = it },
-                                onSelectType = { newType ->
-                                    holidayYearTypeName = newType.name
-                                    selectedHolidayYearKey = "AUTO"
-                                },
                                 onSelectYearKey = { key ->
                                     selectedHolidayYearKey = key
                                     holidayYearDropdownExpanded = false
@@ -549,11 +528,7 @@ fun PdfBillsScreen(
                                 PublicHolidayLeaveStore.getEmployeeSummary(context, yearKey, lockedStaffMember)
                             }
                             val phAvailed = summary.holidays.count { it.isAvailed }
-                            val yearLabel = if (PublicHolidayLeaveStore.detectYearType(yearKey) == YearPeriodType.ACADEMIC) {
-                                "Academic Year $yearKey"
-                            } else {
-                                "Calendar Year $yearKey"
-                            }
+                            val yearLabel = "Calendar Year $yearKey"
                             MonthlyPdfBillCard(
                                 monthTitle = yearLabel,
                                 summaryBadge = "PH $phAvailed/${summary.holidays.size} · SL ${summary.availedSpecialLeaves}/${summary.totalSpecialLeaves}",
@@ -759,12 +734,10 @@ fun PdfBillsScreen(
 
 @Composable
 private fun HolidayYearModeSelectorCard(
-    selectedType: YearPeriodType,
     selectedYearKey: String,
     yearOptions: List<String>,
     dropdownExpanded: Boolean,
     onDropdownExpandChange: (Boolean) -> Unit,
-    onSelectType: (YearPeriodType) -> Unit,
     onSelectYearKey: (String) -> Unit,
     accentBlue: Color,
     cardBorderColor: Color
@@ -772,7 +745,6 @@ private fun HolidayYearModeSelectorCard(
     val context = LocalContext.current
     val isDark = isAppDarkTheme()
     val pillBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFEDF2F8)
-    val selectedPillBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -784,38 +756,16 @@ private fun HolidayYearModeSelectorCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = pillBg
-            ) {
-                Row(modifier = Modifier.padding(3.dp)) {
-                    YearPeriodType.entries.forEach { mode ->
-                        val isSelected = mode == selectedType
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable {
-                                    AppHaptics.trigger(context)
-                                    onSelectType(mode)
-                                },
-                            shape = RoundedCornerShape(50),
-                            color = if (isSelected) selectedPillBg else Color.Transparent
-                        ) {
-                            Text(
-                                text = if (mode == YearPeriodType.CALENDAR) "Calendar" else "Academic",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-            }
+            Text(
+                text = "Calendar Year",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
 
             Box {
                 Surface(

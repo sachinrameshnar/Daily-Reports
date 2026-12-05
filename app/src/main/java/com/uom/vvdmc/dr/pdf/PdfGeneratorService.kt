@@ -2646,13 +2646,8 @@ object PdfGeneratorService {
             typeface = tiroFont
         }
 
-        val marathiName = EmployeeNameMapper.toMarathiPdfName(summary.employeeName)
         val englishName = EmployeeNameMapper.toEnglishDisplayName(summary.employeeName)
-        val staffDisplay = if (marathiName != englishName) {
-            "$marathiName ($englishName)"
-        } else {
-            englishName
-        }
+        val staffDisplay = englishName
 
         val pages = mutableListOf<PdfDocument.Page>()
         var currentPageNumber = 0
@@ -2660,33 +2655,45 @@ object PdfGeneratorService {
         lateinit var canvas: Canvas
 
         fun drawHeader(isContinuation: Boolean): Float {
-            var y = 18f
+            val headerStartY = 18f
+            var logoBottom = headerStartY
             if (logoBitmap != null) {
                 val logoHeight = 54f
                 val logoWidth = logoHeight * (logoBitmap.width.toFloat() / logoBitmap.height.toFloat())
-                val logoRect = RectF(margin + 2f, y + 2f, margin + 2f + logoWidth, y + 2f + logoHeight)
+                val logoTop = headerStartY + 1f
+                logoBottom = logoTop + logoHeight
+                val logoRect = RectF(margin + 2f, logoTop, margin + 2f + logoWidth, logoBottom)
                 val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
                 canvas.drawBitmap(logoBitmap, null, logoRect, bitmapPaint)
             }
 
+            var y = headerStartY
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.typeface = oldEnglishFont
             textPaint.color = Color.BLACK
-            textPaint.textSize = 21f
+            textPaint.textSize = 21.5f
             canvas.drawText("University of Mumbai", centerX, y + 16f, textPaint)
             y += 19f
 
             textPaint.typeface = tiroBoldFont
             textPaint.color = navyColor
-            textPaint.textSize = 13.5f
-            canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 10f, textPaint)
-            y += 14f
+            textPaint.textSize = 14f
+            canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 10.5f, textPaint)
+            y += 14.5f
+
+            textPaint.typeface = tiroFont
+            textPaint.color = navyColor
+            textPaint.textSize = 10f
+            canvas.drawText("(RUSA and Govt. of Maharashtra Funded Model Degree College)", centerX, y + 9f, textPaint)
+            y += 13f
 
             textPaint.typeface = tiroBoldFont
             textPaint.color = darkRedColor
-            textPaint.textSize = 12.5f
-            canvas.drawText("दक्षता आणि आपत्ती व्यवस्थापन कक्ष", centerX, y + 11f, textPaint)
-            y += 16f
+            textPaint.textSize = 11.5f
+            canvas.drawText("VIGILANCE AND DISASTER MANAGEMENT CELL", centerX, y + 10f, textPaint)
+            y += 15f
+
+            y = maxOf(y, logoBottom + 6f)
 
             strokePaint.color = navyColor
             strokePaint.strokeWidth = 1.6f
@@ -2708,9 +2715,9 @@ object PdfGeneratorService {
             textPaint.color = darkNavyColor
             textPaint.textSize = 12f
             textPaint.textAlign = Paint.Align.CENTER
-            val titleSuffix = if (isContinuation) " (पुढे चालू)" else ""
+            val titleSuffix = if (isContinuation) " (Continued)" else ""
             canvas.drawText(
-                "सन ${summary.yearKey} वर्षातील सार्वजनिक रजा व विशेष रजेचा तपशील$titleSuffix",
+                "Public Holiday & Special Leave Details - ${summary.yearKey}$titleSuffix",
                 centerX,
                 y + 16f,
                 textPaint
@@ -2782,7 +2789,7 @@ object PdfGeneratorService {
             textPaint.textSize = 11.5f
             textPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(
-                "1. सार्वजनिक रजा तपशील (Public Holiday Details - ${summary.yearKey})",
+                "1. Public Holiday Details (${summary.yearKey})",
                 margin,
                 y + 10f,
                 textPaint
@@ -2840,7 +2847,7 @@ object PdfGeneratorService {
                 textPaint.textSize = 9.5f
                 textPaint.textAlign = Paint.Align.CENTER
                 canvas.drawText(
-                    "या वर्षासाठी कोणतीही सार्वजनिक सुट्टी नोंदवलेली नाही (No Public Holidays Recorded)",
+                    "No Public Holidays Recorded for ${summary.yearKey}",
                     centerX,
                     y + 13f,
                     textPaint
@@ -2854,7 +2861,7 @@ object PdfGeneratorService {
                         textPaint.color = navyColor
                         textPaint.textSize = 11f
                         textPaint.textAlign = Paint.Align.LEFT
-                        canvas.drawText("1. सार्वजनिक रजा तपशील (पुढे चालू)", margin, y + 10f, textPaint)
+                        canvas.drawText("1. Public Holiday Details (Continued)", margin, y + 10f, textPaint)
                         y += 16f
                         y = drawPhTableHeader(y)
                     }
@@ -2872,16 +2879,10 @@ object PdfGeneratorService {
 
                     val rowBaseY = y + 13f
                     val srText = String.format(Locale.US, "%02d", idx + 1)
-                    val holidayEngDay = entry.holiday.resolvedEnglishDay()
-                    val holidayMarDay = entry.holiday.resolvedMarathiDay()
-                    val holidayDayText = if (holidayEngDay.isNotBlank() && holidayMarDay.isNotBlank()) {
-                        "$holidayEngDay ($holidayMarDay)"
-                    } else {
-                        entry.holiday.dayName.ifBlank { "-" }
-                    }
+                    val holidayDayText = entry.holiday.resolvedEnglishDay().ifBlank { "-" }
                     val availedDateText = entry.availedDate.ifBlank { "Pending" }
                     val availedDayText = if (entry.isAvailed) {
-                        "${entry.availedDayEnglish} (${entry.availedDayMarathi})"
+                        entry.availedDayEnglish.ifBlank { "-" }
                     } else {
                         "-"
                     }
@@ -2891,36 +2892,46 @@ object PdfGeneratorService {
                     drawFittedCenteredText(canvas, srText, xPhSr + wPhSr / 2f, rowBaseY, wPhSr - 4f, 9f, textPaint)
                     drawFittedLeftText(canvas, entry.holiday.name, xPhName + 5f, rowBaseY, wPhName - 10f, 9.2f, textPaint)
                     drawFittedCenteredText(canvas, entry.holiday.date, xPhDate + wPhDate / 2f, rowBaseY, wPhDate - 4f, 9f, textPaint)
-                    drawFittedCenteredText(canvas, holidayDayText, xPhDay + wPhDay / 2f, rowBaseY, wPhDay - 4f, 8.4f, textPaint)
+                    drawFittedCenteredText(canvas, holidayDayText, xPhDay + wPhDay / 2f, rowBaseY, wPhDay - 4f, 8.8f, textPaint)
 
                     textPaint.typeface = if (entry.isAvailed) tiroBoldFont else tiroFont
                     textPaint.color = if (entry.isAvailed) availedGreenColor else orangeColor
                     drawFittedCenteredText(canvas, availedDateText, xPhAvailedDate + wPhAvailedDate / 2f, rowBaseY, wPhAvailedDate - 4f, 9f, textPaint)
                     textPaint.typeface = tiroFont
                     textPaint.color = if (entry.isAvailed) Color.BLACK else mutedTextColor
-                    drawFittedCenteredText(canvas, availedDayText, xPhAvailedDay + wPhAvailedDay / 2f, rowBaseY, wPhAvailedDay - 4f, 8.4f, textPaint)
+                    drawFittedCenteredText(canvas, availedDayText, xPhAvailedDay + wPhAvailedDay / 2f, rowBaseY, wPhAvailedDay - 4f, 8.8f, textPaint)
 
                     y += phRowH
                 }
             }
 
             val phAvailedTotal = summary.holidays.count { it.isAvailed }
-            val phPendingTotal = summary.holidays.size - phAvailedTotal
-            y += 12f
+            val phRemainingTotal = (summary.holidays.size - phAvailedTotal).coerceAtLeast(0)
+            y += 10f
+            if (y + 34f > 790f) {
+                y = startNewPage(isContinuation = true)
+            }
+            val phSummaryBoxRect = RectF(margin, y, rightMargin, y + 26f)
+            fillPaint.color = lightOrangeFill
+            canvas.drawRoundRect(phSummaryBoxRect, 8f, 8f, fillPaint)
+            strokePaint.color = orangeColor
+            strokePaint.strokeWidth = 1.1f
+            canvas.drawRoundRect(phSummaryBoxRect, 8f, 8f, strokePaint)
+
             textPaint.typeface = tiroBoldFont
             textPaint.color = darkNavyColor
-            textPaint.textSize = 9.2f
-            textPaint.textAlign = Paint.Align.LEFT
+            textPaint.textSize = 10.2f
+            textPaint.textAlign = Paint.Align.CENTER
             canvas.drawText(
-                "Total Public Holidays: ${summary.holidays.size}   |   Availed: $phAvailedTotal   |   Pending: $phPendingTotal",
-                margin,
-                y,
+                "Public Holiday Total : ${summary.holidays.size}    |    Availed Leave : $phAvailedTotal    |    Remaining Leave : $phRemainingTotal",
+                centerX,
+                y + 16.5f,
                 textPaint
             )
-            y += 18f
+            y += 38f
 
             // --- SECTION 2: SPECIAL LEAVE DETAILS (01 to 10) ---
-            val specialHeaderAndTableHeight = 16f + 22f + (10 * 19f) + 46f // 274f
+            val specialHeaderAndTableHeight = 16f + 22f + (10 * 19f) + 38f // 266f
             if (y + specialHeaderAndTableHeight > 745f) {
                 y = startNewPage(isContinuation = true)
             }
@@ -2930,7 +2941,7 @@ object PdfGeneratorService {
             textPaint.textSize = 11.5f
             textPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(
-                "2. विशेष रजा तपशील (Special Leave Details : 01 ते 10)",
+                "2. Special Leave Details (01 to 10)",
                 margin,
                 y + 10f,
                 textPaint
@@ -2987,7 +2998,7 @@ object PdfGeneratorService {
                 val srNoStr = String.format(Locale.US, "%02d", slot.slotNumber)
                 val dateStr = slot.availedDate.ifBlank { "-" }
                 val dayStr = if (slot.isAvailed) {
-                    "${slot.dayEnglish} (${slot.dayMarathi})"
+                    slot.dayEnglish.ifBlank { "-" }
                 } else {
                     "-"
                 }
@@ -3004,7 +3015,7 @@ object PdfGeneratorService {
 
                 textPaint.typeface = tiroFont
                 textPaint.color = if (slot.isAvailed) Color.BLACK else mutedTextColor
-                drawFittedCenteredText(canvas, dayStr, xSpDay + wSpDay / 2f, rowBase, wSpDay - 6f, 8.8f, textPaint)
+                drawFittedCenteredText(canvas, dayStr, xSpDay + wSpDay / 2f, rowBase, wSpDay - 6f, 9f, textPaint)
 
                 textPaint.typeface = if (slot.isAvailed) tiroBoldFont else tiroFont
                 textPaint.color = if (slot.isAvailed) orangeColor else availedGreenColor
@@ -3015,7 +3026,7 @@ object PdfGeneratorService {
 
             // Summary Pill (Special Leave Total: 10 | Availed Leave | Remaining Leave)
             y += 12f
-            val summaryBoxRect = RectF(margin, y, rightMargin, y + 38f)
+            val summaryBoxRect = RectF(margin, y, rightMargin, y + 26f)
             fillPaint.color = lightOrangeFill
             canvas.drawRoundRect(summaryBoxRect, 8f, 8f, fillPaint)
             strokePaint.color = orangeColor
@@ -3024,22 +3035,12 @@ object PdfGeneratorService {
 
             textPaint.typeface = tiroBoldFont
             textPaint.color = darkNavyColor
-            textPaint.textSize = 10.5f
+            textPaint.textSize = 10.2f
             textPaint.textAlign = Paint.Align.CENTER
             canvas.drawText(
                 "Special Leave Total : ${summary.totalSpecialLeaves}    |    Availed Leave : ${summary.availedSpecialLeaves}    |    Remaining Leave : ${summary.remainingSpecialLeaves}",
                 centerX,
-                y + 15.5f,
-                textPaint
-            )
-
-            textPaint.typeface = tiroFont
-            textPaint.color = Color.BLACK
-            textPaint.textSize = 9.3f
-            canvas.drawText(
-                "एकूण विशेष रजा : ${summary.totalSpecialLeaves}   |   घेतलेल्या रजा : ${summary.availedSpecialLeaves}   |   शिल्लक रजा : ${summary.remainingSpecialLeaves}",
-                centerX,
-                y + 30.5f,
+                y + 16.5f,
                 textPaint
             )
 

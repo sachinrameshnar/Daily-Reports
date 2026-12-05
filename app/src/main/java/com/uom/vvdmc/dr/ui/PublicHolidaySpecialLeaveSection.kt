@@ -124,31 +124,18 @@ fun PublicHolidaySpecialLeaveSection(
         allMembers.filter { it.isActive }.ifEmpty { allMembers }
     }
 
-    var selectedYearTypeName by rememberSaveable { mutableStateOf(YearPeriodType.CALENDAR.name) }
-    val yearType = remember(selectedYearTypeName) {
-        try {
-            YearPeriodType.valueOf(selectedYearTypeName)
-        } catch (_: Exception) {
-            YearPeriodType.CALENDAR
-        }
-    }
-
-    val yearOptions = remember(yearType, storeVersion, holidayLeaveSyncVersion) {
-        PublicHolidayLeaveStore.getYearOptions(context, yearType)
+    val yearOptions = remember(storeVersion, holidayLeaveSyncVersion) {
+        PublicHolidayLeaveStore.getYearOptions(context, YearPeriodType.CALENDAR)
     }
 
     var selectedYearKey by rememberSaveable {
         mutableStateOf(PublicHolidayLeaveStore.formatCalendarYearKey(LocalDate.now().year))
     }
 
-    LaunchedEffect(yearType, yearOptions) {
+    LaunchedEffect(yearOptions) {
         if (selectedYearKey !in yearOptions) {
             val startYr = PublicHolidayLeaveStore.extractStartYear(selectedYearKey)
-            val mapped = if (yearType == YearPeriodType.ACADEMIC) {
-                PublicHolidayLeaveStore.formatAcademicYearKey(startYr)
-            } else {
-                PublicHolidayLeaveStore.formatCalendarYearKey(startYr)
-            }
+            val mapped = PublicHolidayLeaveStore.formatCalendarYearKey(startYr)
             selectedYearKey = if (mapped in yearOptions) mapped else yearOptions.first()
         }
     }
@@ -225,18 +212,23 @@ fun PublicHolidaySpecialLeaveSection(
                                 Brush.horizontalGradient(listOf(navyDeep, navyPrimary))
                             )
                             .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val currentIdx = yearOptions.indexOf(selectedYearKey).coerceAtLeast(0)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
                                 Text(
                                     text = "Public Holiday & Special Leave",
                                     color = Color.White,
-                                    fontSize = 15.5.sp,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -244,154 +236,114 @@ fun PublicHolidaySpecialLeaveSection(
                                 Text(
                                     text = "सार्वजनिक रजा व विशेष रजा व्यवस्थापन (वर्ष $selectedYearKey)",
                                     color = Color(0xFFFFD180),
-                                    fontSize = 11.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = orangeButtonBg
-                            ) {
-                                Text(
-                                    text = selectedYearKey,
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
 
-                        // Year Mode Toggle (Calendar / Academic) + Year Stepper
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                            // Calendar Year Stepper & Dropdown right beside "Public Holiday & Special Leave"
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = Color.White.copy(alpha = 0.14f)
                             ) {
-                                Row(modifier = Modifier.padding(2.dp)) {
-                                    YearPeriodType.entries.forEach { mode ->
-                                        val selected = mode == yearType
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    IconButton(
+                                        onClick = {
+                                            if (currentIdx > 0) {
+                                                AppHaptics.trigger(context)
+                                                selectedYearKey = yearOptions[currentIdx - 1]
+                                                duplicateBannerMessage = null
+                                            }
+                                        },
+                                        enabled = currentIdx > 0,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                            contentDescription = "Previous Year",
+                                            tint = if (currentIdx > 0) Color.White else Color.White.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    Box {
                                         Surface(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(50))
                                                 .clickable {
                                                     AppHaptics.trigger(context)
-                                                    selectedYearTypeName = mode.name
+                                                    yearMenuExpanded = true
                                                 },
                                             shape = RoundedCornerShape(50),
-                                            color = if (selected) orangeButtonBg else Color.Transparent
+                                            color = orangeButtonBg
                                         ) {
-                                            Text(
-                                                text = if (mode == YearPeriodType.CALENDAR) "Calendar" else "Academic",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = Color.White,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                            )
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = selectedYearKey,
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                                    contentDescription = "Select Year",
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            }
                                         }
-                                    }
-                                }
-                            }
 
-                            val currentIdx = yearOptions.indexOf(selectedYearKey).coerceAtLeast(0)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                IconButton(
-                                    onClick = {
-                                        if (currentIdx > 0) {
-                                            AppHaptics.trigger(context)
-                                            selectedYearKey = yearOptions[currentIdx - 1]
-                                            duplicateBannerMessage = null
-                                        }
-                                    },
-                                    enabled = currentIdx > 0,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                        contentDescription = "Previous Year",
-                                        tint = if (currentIdx > 0) Color.White else Color.White.copy(alpha = 0.35f)
-                                    )
-                                }
-
-                                Box {
-                                    Surface(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable {
-                                                AppHaptics.trigger(context)
-                                                yearMenuExpanded = true
-                                            },
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = Color.White.copy(alpha = 0.16f)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        DropdownMenu(
+                                            expanded = yearMenuExpanded,
+                                            onDismissRequest = { yearMenuExpanded = false }
                                         ) {
-                                            Text(
-                                                text = selectedYearKey,
-                                                color = Color.White,
-                                                fontSize = 12.5.sp,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Select Year",
-                                                tint = Color.White,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-
-                                    DropdownMenu(
-                                        expanded = yearMenuExpanded,
-                                        onDismissRequest = { yearMenuExpanded = false }
-                                    ) {
-                                        yearOptions.forEach { yr ->
-                                            DropdownMenuItem(
-                                                text = { Text(yr, fontWeight = FontWeight.SemiBold) },
-                                                trailingIcon = {
-                                                    if (yr == selectedYearKey) {
-                                                        Icon(Icons.Default.Check, contentDescription = null, tint = navyPrimary)
+                                            yearOptions.forEach { yr ->
+                                                DropdownMenuItem(
+                                                    text = { Text(yr, fontWeight = FontWeight.SemiBold) },
+                                                    trailingIcon = {
+                                                        if (yr == selectedYearKey) {
+                                                            Icon(Icons.Default.Check, contentDescription = null, tint = navyPrimary)
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        AppHaptics.trigger(context)
+                                                        selectedYearKey = yr
+                                                        yearMenuExpanded = false
+                                                        duplicateBannerMessage = null
                                                     }
-                                                },
-                                                onClick = {
-                                                    AppHaptics.trigger(context)
-                                                    selectedYearKey = yr
-                                                    yearMenuExpanded = false
-                                                    duplicateBannerMessage = null
-                                                }
-                                            )
+                                                )
+                                            }
                                         }
                                     }
-                                }
 
-                                IconButton(
-                                    onClick = {
-                                        if (currentIdx < yearOptions.lastIndex) {
-                                            AppHaptics.trigger(context)
-                                            selectedYearKey = yearOptions[currentIdx + 1]
-                                            duplicateBannerMessage = null
-                                        }
-                                    },
-                                    enabled = currentIdx < yearOptions.lastIndex,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Next Year",
-                                        tint = if (currentIdx < yearOptions.lastIndex) Color.White else Color.White.copy(alpha = 0.35f)
-                                    )
+                                    IconButton(
+                                        onClick = {
+                                            if (currentIdx < yearOptions.lastIndex) {
+                                                AppHaptics.trigger(context)
+                                                selectedYearKey = yearOptions[currentIdx + 1]
+                                                duplicateBannerMessage = null
+                                            }
+                                        },
+                                        enabled = currentIdx < yearOptions.lastIndex,
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Next Year",
+                                            tint = if (currentIdx < yearOptions.lastIndex) Color.White else Color.White.copy(alpha = 0.35f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
