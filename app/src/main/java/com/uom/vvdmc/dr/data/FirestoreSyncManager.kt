@@ -1619,11 +1619,19 @@ object FirestoreSyncManager {
             remoteMap + localMap
         }
 
+        val allLockEmpIds = (local.isLockedByEmployee.keys + remote.isLockedByEmployee.keys).distinct()
+        val mergedIsLocked = allLockEmpIds.associateWith { empId ->
+            val localVal = local.isLockedByEmployee[empId]
+            val remoteVal = remote.isLockedByEmployee[empId]
+            localVal ?: remoteVal ?: false
+        }
+
         return YearHolidayLeaveData(
             yearKey = remote.yearKey.ifBlank { local.yearKey },
             holidays = combinedHolidays,
             phAvailedByEmployee = mergedPhAvailed,
-            specialLeavesByEmployee = mergedSpecialLeaves
+            specialLeavesByEmployee = mergedSpecialLeaves,
+            isLockedByEmployee = mergedIsLocked
         )
     }
 
@@ -2097,7 +2105,7 @@ object FirestoreSyncManager {
                 "isLocked" to yearData.isLockedByEmployee,
                 "updatedAt" to System.currentTimeMillis()
             )
-            db().collection(COL_HOLIDAY_LEAVES).document(cleanKey).set(data)
+            db().collection(COL_HOLIDAY_LEAVES).document(cleanKey).set(data, SetOptions.merge())
                 .addOnSuccessListener {
                     trackDocumentWrite(COL_HOLIDAY_LEAVES, cleanKey, data)
                     appCtx?.let { ctx ->
