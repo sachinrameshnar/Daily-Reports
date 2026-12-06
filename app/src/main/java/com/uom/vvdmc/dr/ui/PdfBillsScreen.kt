@@ -128,23 +128,14 @@ fun PdfBillsScreen(
     dateRateOverrides: Map<String, List<DateRateOverride>> = emptyMap()
 ) {
     val context = LocalContext.current
-    val visibleSections = remember(lockedEmployeeName) {
-        if (lockedEmployeeName != null) {
-            listOf(
-                PdfBillSection.DAILY_REPORTS,
-                PdfBillSection.OT_ALLOWANCE,
-                PdfBillSection.FOOD_ALLOWANCE,
-                PdfBillSection.HOLIDAY_SPECIAL_LEAVE,
-                PdfBillSection.YEARLY_ALLOWANCE
-            )
-        } else {
-            listOf(
-                PdfBillSection.DAILY_REPORTS,
-                PdfBillSection.OT_ALLOWANCE,
-                PdfBillSection.FOOD_ALLOWANCE,
-                PdfBillSection.YEARLY_ALLOWANCE
-            )
-        }
+    val visibleSections = remember {
+        listOf(
+            PdfBillSection.DAILY_REPORTS,
+            PdfBillSection.OT_ALLOWANCE,
+            PdfBillSection.FOOD_ALLOWANCE,
+            PdfBillSection.HOLIDAY_SPECIAL_LEAVE,
+            PdfBillSection.YEARLY_ALLOWANCE
+        )
     }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleSections.size })
     val coroutineScope = rememberCoroutineScope()
@@ -423,9 +414,22 @@ fun PdfBillsScreen(
                 .weight(1f)
         ) { pageIndex ->
             val section = visibleSections[pageIndex]
+            val targetHolidayStaffMembers = remember(lockedStaffMember, selectedEmployeeFilter, allStaffMembers) {
+                if (lockedStaffMember != null) {
+                    listOf(lockedStaffMember)
+                } else if (!selectedEmployeeFilter.isNullOrBlank()) {
+                    val match = allStaffMembers.firstOrNull {
+                        EmployeeNameMapper.matchesSamePerson(it.fullName, selectedEmployeeFilter)
+                    } ?: StaffMember(id = selectedEmployeeFilter, fullName = selectedEmployeeFilter, employeeNo = "")
+                    listOf(match)
+                } else {
+                    allStaffMembers.filter { it.isActive }.ifEmpty { allStaffMembers }
+                }
+            }
+
             val hasItemsForSection = when (section) {
                 PdfBillSection.YEARLY_ALLOWANCE -> reports.isNotEmpty() && yearlyReportYears.isNotEmpty()
-                PdfBillSection.HOLIDAY_SPECIAL_LEAVE -> lockedStaffMember != null && holidayYearsForDisplay.isNotEmpty()
+                PdfBillSection.HOLIDAY_SPECIAL_LEAVE -> targetHolidayStaffMembers.isNotEmpty() && holidayYearsForDisplay.isNotEmpty()
                 else -> filteredMonthlyGroups.isNotEmpty()
             }
 
@@ -486,7 +490,7 @@ fun PdfBillsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     val showEmployeeSelector = lockedEmployeeName == null &&
-                        (section == PdfBillSection.OT_ALLOWANCE || section == PdfBillSection.FOOD_ALLOWANCE)
+                        (section == PdfBillSection.OT_ALLOWANCE || section == PdfBillSection.FOOD_ALLOWANCE || section == PdfBillSection.HOLIDAY_SPECIAL_LEAVE)
                     if (showEmployeeSelector) {
                         item(key = "${section.name}_employee_selector") {
                             PdfEmployeeSelectorCard(
@@ -508,7 +512,7 @@ fun PdfBillsScreen(
                         }
                     }
 
-                    if (section == PdfBillSection.HOLIDAY_SPECIAL_LEAVE && lockedStaffMember != null) {
+                    if (section == PdfBillSection.HOLIDAY_SPECIAL_LEAVE) {
                         item(key = "${section.name}_year_mode_card") {
                             HolidayYearModeSelectorCard(
                                 selectedYearKey = selectedHolidayYearKey,
@@ -523,38 +527,40 @@ fun PdfBillsScreen(
                                 cardBorderColor = cardBorderColor
                             )
                         }
-                        items(holidayYearsForDisplay, key = { "${section.name}_holiday_$it" }) { yearKey ->
-                            val summary = remember(yearKey, lockedStaffMember, holidayLeaveSyncVersion) {
-                                PublicHolidayLeaveStore.getEmployeeSummary(context, yearKey, lockedStaffMember)
-                            }
-                            val phAvailed = summary.holidays.count { it.isAvailed }
-                            val yearLabel = "Calendar Year $yearKey"
-                            MonthlyPdfBillCard(
-                                monthTitle = yearLabel,
-                                summaryBadge = "PH $phAvailed/${summary.holidays.size} · SL ${summary.availedSpecialLeaves}/${summary.totalSpecialLeaves}",
-                                cardTitle = "Public Holiday & Special Leave",
-                                cardSubtitle = "${EmployeeNameMapper.toEnglishDisplayName(summary.employeeName)} · ${summary.remainingSpecialLeaves} SL Remaining",
-                                leadingIcon = Icons.Default.EventAvailable,
-                                leadingTint = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100),
-                                onViewPdf = {
-                                    PdfGeneratorService.generateAndOpenPublicHolidaySpecialLeavePdf(
-                                        context = context,
-                                        summary = summary
-                                    )
-                                },
-                                onSharePdf = {
-                                    PdfGeneratorService.generateAndSharePublicHolidaySpecialLeavePdf(
-                                        context = context,
-                                        summary = summary
-                                    )
-                                },
-                                onDownloadPdf = {
-                                    PdfGeneratorService.generateAndDownloadPublicHolidaySpecialLeavePdf(
-                                        context = context,
-                                        summary = summary
-                                    )
+                        targetHolidayStaffMembers.forEach { staffMember ->
+                            items(holidayYearsForDisplay, key = { "${section.name}_holiday_${staffMember.id}_$it" }) { yearKey ->
+                                val summary = remember(yearKey, staffMember, holidayLeaveSyncVersion) {
+                                    PublicHolidayLeaveStore.getEmployeeSummary(context, yearKey, staffMember)
                                 }
-                            )
+                                val phAvailed = summary.holidays.count { it.isAvailed }
+                                val yearLabel = "Calendar Year $yearKey"
+                                MonthlyPdfBillCard(
+                                    monthTitle = yearLabel,
+                                    summaryBadge = "PH $phAvailed/${summary.holidays.size} · SL ${summary.availedSpecialLeaves}/${summary.totalSpecialLeaves}",
+                                    cardTitle = "Public Holiday & Special Leave",
+                                    cardSubtitle = "${EmployeeNameMapper.toEnglishDisplayName(summary.employeeName)} · ${summary.remainingSpecialLeaves} SL Remaining",
+                                    leadingIcon = Icons.Default.EventAvailable,
+                                    leadingTint = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100),
+                                    onViewPdf = {
+                                        PdfGeneratorService.generateAndOpenPublicHolidaySpecialLeavePdf(
+                                            context = context,
+                                            summary = summary
+                                        )
+                                    },
+                                    onSharePdf = {
+                                        PdfGeneratorService.generateAndSharePublicHolidaySpecialLeavePdf(
+                                            context = context,
+                                            summary = summary
+                                        )
+                                    },
+                                    onDownloadPdf = {
+                                        PdfGeneratorService.generateAndDownloadPublicHolidaySpecialLeavePdf(
+                                            context = context,
+                                            summary = summary
+                                        )
+                                    }
+                                )
+                            }
                         }
                     } else if (section == PdfBillSection.YEARLY_ALLOWANCE) {
                         items(yearlyReportYears, key = { "${section.name}_yearly_$it" }) { year ->
@@ -965,15 +971,16 @@ private fun MonthlyPdfBillCard(
                         ) {
                             Text(
                                 text = cardTitle,
-                                fontSize = 16.5.sp,
+                                fontSize = 15.sp,
+                                lineHeight = 19.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = cardSubtitle,
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
