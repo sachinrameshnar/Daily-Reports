@@ -247,9 +247,9 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<PublicHoliday> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.isAdminSession(appContext)) {
+        if (!RoleAccessController.isAdminSession(appContext) && !RoleAccessController.isEmployeeSession(appContext)) {
             onCloudResult?.invoke(false)
-            return Result.failure(SecurityException("Admin access required."))
+            return Result.failure(SecurityException("Permission denied."))
         }
         val cleanName = name.trim()
         if (cleanName.isBlank()) {
@@ -262,9 +262,11 @@ object PublicHolidayLeaveStore {
             return Result.failure(IllegalArgumentException("कृपया वैध तारीख निवडा (Select Valid Date)."))
         }
 
+        val targetYearKey = parseDateOrNull(normDate)?.let { formatCalendarYearKey(it.year) } ?: yearKey
+
         val addedHoliday = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
-            val existing = getPublicHolidays(appContext, yearKey).toMutableList()
+            val existing = getPublicHolidays(appContext, targetYearKey).toMutableList()
             val duplicate = existing.firstOrNull {
                 it.date == normDate && it.name.equals(cleanName, ignoreCase = true)
             }
@@ -276,7 +278,7 @@ object PublicHolidayLeaveStore {
 
             val holiday = PublicHoliday(
                 id = UUID.randomUUID().toString(),
-                yearKey = yearKey,
+                yearKey = targetYearKey,
                 name = cleanName,
                 date = normDate,
                 dayName = formatCombinedDayName(normDate)
@@ -285,12 +287,12 @@ object PublicHolidayLeaveStore {
             val sorted = existing.sortedBy { sortableDateKey(it.date) }
             val arr = JSONArray()
             sorted.forEach { arr.put(it.toJson()) }
-            root.put(yearKey, arr)
+            root.put(targetYearKey, arr)
             writeJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR, root)
             holiday to Result.success(holiday)
         }
         if (addedHoliday.second.isSuccess) {
-            FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+            FirestoreSyncManager.pushHolidayLeaveYear(appContext, targetYearKey, onCloudResult = onCloudResult)
         } else {
             onCloudResult?.invoke(false)
         }
@@ -306,9 +308,9 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<PublicHoliday> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.isAdminSession(appContext)) {
+        if (!RoleAccessController.isAdminSession(appContext) && !RoleAccessController.isEmployeeSession(appContext)) {
             onCloudResult?.invoke(false)
-            return Result.failure(SecurityException("Admin access required."))
+            return Result.failure(SecurityException("Permission denied."))
         }
         val cleanName = newName.trim()
         if (cleanName.isBlank()) {
@@ -364,9 +366,9 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.isAdminSession(appContext)) {
+        if (!RoleAccessController.isAdminSession(appContext) && !RoleAccessController.isEmployeeSession(appContext)) {
             onCloudResult?.invoke(false)
-            return Result.failure(SecurityException("Admin access required."))
+            return Result.failure(SecurityException("Permission denied."))
         }
         synchronized(lock) {
             val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
