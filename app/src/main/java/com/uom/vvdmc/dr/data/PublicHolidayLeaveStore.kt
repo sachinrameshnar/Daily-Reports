@@ -242,7 +242,7 @@ object PublicHolidayLeaveStore {
         onCloudResult: ((Boolean) -> Unit)? = null
     ): Result<Unit> {
         val appContext = context.applicationContext
-        if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
+        if (!RoleAccessController.isAdminSession(appContext) && !RoleAccessController.isEmployeeSession(appContext)) {
             onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Permission denied."))
         }
@@ -782,6 +782,7 @@ object PublicHolidayLeaveStore {
             val holidaysRoot = JSONObject()
             val phRoot = JSONObject()
             val spRoot = JSONObject()
+            val lockedRoot = JSONObject()
 
             val sortedYears = years
                 .filter { it.yearKey.isNotBlank() }
@@ -852,21 +853,31 @@ object PublicHolidayLeaveStore {
                             spRoot.put("$yearKey|$empId", empObj)
                         }
                     }
+
+                yearData.isLockedByEmployee.forEach { (empId, isLocked) ->
+                    if (empId.isNotBlank() && isLocked) {
+                        lockedRoot.put("$yearKey|$empId", true)
+                    }
+                }
             }
 
             val newHolidaysJson = holidaysRoot.toString()
             val newPhJson = phRoot.toString()
             val newSpJson = spRoot.toString()
+            val newLockedJson = lockedRoot.toString()
 
+            val oldLockedJson = prefs.getString(KEY_LOCKED_BY_YEAR_EMP, null)
             val changed = newHolidaysJson != (oldHolidaysJson ?: "{}") ||
                 newPhJson != (oldPhJson ?: "{}") ||
-                newSpJson != (oldSpJson ?: "{}")
+                newSpJson != (oldSpJson ?: "{}") ||
+                newLockedJson != (oldLockedJson ?: "{}")
 
             if (changed) {
                 prefs.edit {
                     putString(KEY_HOLIDAYS_BY_YEAR, newHolidaysJson)
                     putString(KEY_PH_AVAILED_BY_YEAR_EMP, newPhJson)
                     putString(KEY_SPECIAL_LEAVE_BY_YEAR_EMP, newSpJson)
+                    putString(KEY_LOCKED_BY_YEAR_EMP, newLockedJson)
                 }
             }
             return changed
