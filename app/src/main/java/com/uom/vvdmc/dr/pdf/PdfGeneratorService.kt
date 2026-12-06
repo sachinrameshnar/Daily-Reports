@@ -2714,9 +2714,8 @@ object PdfGeneratorService {
             textPaint.color = darkNavyColor
             textPaint.textSize = 12f
             textPaint.textAlign = Paint.Align.CENTER
-            val titleSuffix = if (isContinuation) " (Continued)" else ""
             canvas.drawText(
-                "Public Holiday & Special Leave Details - ${summary.yearKey}$titleSuffix",
+                "Public Holiday & Special Leave Details - ${summary.yearKey}",
                 centerX,
                 y + 16f,
                 textPaint
@@ -2860,7 +2859,7 @@ object PdfGeneratorService {
                         textPaint.color = navyColor
                         textPaint.textSize = 11f
                         textPaint.textAlign = Paint.Align.LEFT
-                        canvas.drawText("1. Public Holiday Details (Continued)", margin, y + 10f, textPaint)
+                        canvas.drawText("1. Public Holiday Details", margin, y + 10f, textPaint)
                         y += 16f
                         y = drawPhTableHeader(y)
                     }
