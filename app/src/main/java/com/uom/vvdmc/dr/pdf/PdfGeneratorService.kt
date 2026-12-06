@@ -2750,9 +2750,8 @@ object PdfGeneratorService {
             textPaint.color = navyColor
             textPaint.textSize = 10.5f
             textPaint.textAlign = Paint.Align.RIGHT
-            val lockSuffix = if (summary.isLocked) "  •  LOCKED 🔒" else ""
             canvas.drawText(
-                "Employee No. : ${summary.employeeNo}$lockSuffix",
+                "Employee No. : ${summary.employeeNo}",
                 rightMargin - 10f,
                 y + 18f,
                 textPaint
