@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
@@ -110,6 +112,7 @@ fun PublicHolidaySpecialLeaveSection(
     val staffSyncVersion by FirestoreSyncManager.staffSyncVersion.collectAsState()
     val photosSyncVersion by FirestoreSyncManager.photosSyncVersion.collectAsState()
     val holidayLeaveSyncVersion by FirestoreSyncManager.holidayLeaveSyncVersion.collectAsState()
+    val syncStatus by FirestoreSyncManager.syncStatus.collectAsState()
     var storeVersion by remember { mutableIntStateOf(0) }
 
     val isDark = isAppDarkTheme()
@@ -253,106 +256,113 @@ fun PublicHolidaySpecialLeaveSection(
                                 )
                             }
 
-                            // Calendar Year Stepper & Dropdown right beside "Public Holiday & Special Leave"
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.White.copy(alpha = 0.14f)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(1.dp)
+                                CloudSyncTopBarAction(compact = true)
+
+                                // Calendar Year Stepper & Dropdown right beside "Public Holiday & Special Leave"
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color.White.copy(alpha = 0.14f)
                                 ) {
-                                    IconButton(
-                                        onClick = {
-                                            if (currentIdx > 0) {
-                                                AppHaptics.trigger(context)
-                                                selectedYearKey = yearOptions[currentIdx - 1]
-                                                duplicateBannerMessage = null
-                                            }
-                                        },
-                                        enabled = currentIdx > 0,
-                                        modifier = Modifier.size(26.dp)
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(1.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                            contentDescription = "Previous Year",
-                                            tint = if (currentIdx > 0) Color.White else Color.White.copy(alpha = 0.35f),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-
-                                    Box {
-                                        Surface(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .clickable {
+                                        IconButton(
+                                            onClick = {
+                                                if (currentIdx > 0) {
                                                     AppHaptics.trigger(context)
-                                                    yearMenuExpanded = true
-                                                },
-                                            shape = RoundedCornerShape(50),
-                                            color = orangeButtonBg
+                                                    selectedYearKey = yearOptions[currentIdx - 1]
+                                                    duplicateBannerMessage = null
+                                                }
+                                            },
+                                            enabled = currentIdx > 0,
+                                            modifier = Modifier.size(26.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Text(
-                                                    text = selectedYearKey,
-                                                    color = Color.White,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                                Icon(
-                                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                                    contentDescription = "Select Year",
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = "Previous Year",
+                                                tint = if (currentIdx > 0) Color.White else Color.White.copy(alpha = 0.35f),
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
 
-                                        DropdownMenu(
-                                            expanded = yearMenuExpanded,
-                                            onDismissRequest = { yearMenuExpanded = false }
-                                        ) {
-                                            yearOptions.forEach { yr ->
-                                                DropdownMenuItem(
-                                                    text = { Text(yr, fontWeight = FontWeight.SemiBold) },
-                                                    trailingIcon = {
-                                                        if (yr == selectedYearKey) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, tint = navyPrimary)
-                                                        }
-                                                    },
-                                                    onClick = {
+                                        Box {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable {
                                                         AppHaptics.trigger(context)
-                                                        selectedYearKey = yr
-                                                        yearMenuExpanded = false
-                                                        duplicateBannerMessage = null
-                                                    }
-                                                )
+                                                        yearMenuExpanded = true
+                                                    },
+                                                shape = RoundedCornerShape(50),
+                                                color = orangeButtonBg
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = selectedYearKey,
+                                                        color = Color.White,
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Icon(
+                                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                                        contentDescription = "Select Year",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            DropdownMenu(
+                                                expanded = yearMenuExpanded,
+                                                onDismissRequest = { yearMenuExpanded = false }
+                                            ) {
+                                                yearOptions.forEach { yr ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(yr, fontWeight = FontWeight.SemiBold) },
+                                                        trailingIcon = {
+                                                            if (yr == selectedYearKey) {
+                                                                Icon(Icons.Default.Check, contentDescription = null, tint = navyPrimary)
+                                                            }
+                                                        },
+                                                        onClick = {
+                                                            AppHaptics.trigger(context)
+                                                            selectedYearKey = yr
+                                                            yearMenuExpanded = false
+                                                            duplicateBannerMessage = null
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
 
-                                    IconButton(
-                                        onClick = {
-                                            if (currentIdx < yearOptions.lastIndex) {
-                                                AppHaptics.trigger(context)
-                                                selectedYearKey = yearOptions[currentIdx + 1]
-                                                duplicateBannerMessage = null
-                                            }
-                                        },
-                                        enabled = currentIdx < yearOptions.lastIndex,
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            contentDescription = "Next Year",
-                                            tint = if (currentIdx < yearOptions.lastIndex) Color.White else Color.White.copy(alpha = 0.35f),
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        IconButton(
+                                            onClick = {
+                                                if (currentIdx < yearOptions.lastIndex) {
+                                                    AppHaptics.trigger(context)
+                                                    selectedYearKey = yearOptions[currentIdx + 1]
+                                                    duplicateBannerMessage = null
+                                                }
+                                            },
+                                            enabled = currentIdx < yearOptions.lastIndex,
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Next Year",
+                                                tint = if (currentIdx < yearOptions.lastIndex) Color.White else Color.White.copy(alpha = 0.35f),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -581,6 +591,57 @@ fun PublicHolidaySpecialLeaveSection(
                                         tint = if (currentEmpIndex < staffMembers.lastIndex) navyPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
                                     )
                                 }
+                            }
+                        }
+
+                        val isHolidaySynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
+                        val syncBadgeBg = if (isHolidaySynced) greenBg else orangeSoftBg
+                        val syncBadgeFg = if (isHolidaySynced) greenFg else orangeAccent
+                        val syncBadgeIcon = if (isHolidaySynced) Icons.Default.CloudDone else Icons.Default.CloudUpload
+                        val syncBadgeText = if (isHolidaySynced) "Cloud Synced ✓" else if (syncStatus.isSyncing) "Syncing..." else "Pending Cloud Sync (${syncStatus.pendingHolidayLeavesCount})"
+
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    FirestoreSyncManager.pushHolidayLeaveYear(context, selectedYearKey)
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            color = syncBadgeBg,
+                            border = BorderStroke(1.dp, syncBadgeFg.copy(alpha = 0.35f))
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = syncBadgeIcon,
+                                        contentDescription = null,
+                                        tint = syncBadgeFg,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = syncBadgeText,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = syncBadgeFg
+                                    )
+                                }
+                                Text(
+                                    text = "Tap to Sync 🔄",
+                                    fontSize = 10.5.sp,
+                                    color = syncBadgeFg.copy(alpha = 0.85f),
+                                    fontWeight = FontWeight.SemiBold
+                                )
                             }
                         }
 
