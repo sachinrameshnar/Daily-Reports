@@ -262,14 +262,46 @@ object PublicHolidayLeaveStore {
 
     // --- Public Holiday CRUD ---
 
+    private fun seedDefaultPublicHolidays(context: Context, yearKey: String): Boolean {
+        val startYr = extractStartYear(yearKey)
+        val defaultList = listOf(
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Republic Day (प्रजासत्ताक दिन)", String.format(Locale.US, "26-01-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "26-01-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Chhatrapati Shivaji Maharaj Jayanti (शिवजयंती)", String.format(Locale.US, "19-02-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "19-02-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Good Friday (गुड फ्रायडे)", String.format(Locale.US, "03-04-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "03-04-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Dr. Babasaheb Ambedkar Jayanti (आंबेडकर जयंती)", String.format(Locale.US, "14-04-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "14-04-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Maharashtra Din (महाराष्ट्र दिन)", String.format(Locale.US, "01-05-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "01-05-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Bakri Eid (बकरी ईद)", String.format(Locale.US, "27-05-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "27-05-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Independence Day (स्वातंत्र्य दिन)", String.format(Locale.US, "15-08-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "15-08-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Ganesh Chaturthi (गणेश चतुर्थी)", String.format(Locale.US, "14-09-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "14-09-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Mahatma Gandhi Jayanti (गांधी जयंती)", String.format(Locale.US, "02-10-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "02-10-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Diwali Laxmi Pujan (दिवाळी लक्ष्मीपूजन)", String.format(Locale.US, "08-11-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "08-11-%04d", startYr))),
+            PublicHoliday(UUID.randomUUID().toString(), yearKey, "Christmas (नाताळ)", String.format(Locale.US, "25-12-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "25-12-%04d", startYr)))
+        )
+        val appContext = context.applicationContext
+        val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
+        val arr = JSONArray()
+        defaultList.forEach { arr.put(it.toJson()) }
+        root.put(yearKey, arr)
+        writeJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR, root)
+        return true
+    }
+
     fun getPublicHolidays(context: Context, yearKey: String): List<PublicHoliday> {
         synchronized(lock) {
             val root = readJsonObject(context, KEY_HOLIDAYS_BY_YEAR)
-            val arr = root.optJSONArray(yearKey) ?: return emptyList()
+            var arr = root.optJSONArray(yearKey)
+            if (arr == null || arr.length() == 0) {
+                seedDefaultPublicHolidays(context, yearKey)
+                val newRoot = readJsonObject(context, KEY_HOLIDAYS_BY_YEAR)
+                arr = newRoot.optJSONArray(yearKey)
+                FirestoreSyncManager.pushHolidayLeaveYear(context, yearKey)
+            }
             val list = mutableListOf<PublicHoliday>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i) ?: continue
-                list.add(PublicHoliday.fromJson(obj, yearKey))
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    list.add(PublicHoliday.fromJson(obj, yearKey))
+                }
             }
             return list.sortedWith(
                 compareBy<PublicHoliday> { sortableDateKey(it.date) }
