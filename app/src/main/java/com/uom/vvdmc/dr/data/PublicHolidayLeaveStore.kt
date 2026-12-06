@@ -84,14 +84,16 @@ data class EmployeeHolidayLeaveSummary(
     val specialLeaves: List<SpecialLeaveSlot>,
     val totalSpecialLeaves: Int = PublicHolidayLeaveStore.TOTAL_SPECIAL_LEAVES_PER_YEAR,
     val availedSpecialLeaves: Int,
-    val remainingSpecialLeaves: Int
+    val remainingSpecialLeaves: Int,
+    val isLocked: Boolean = false
 )
 
 data class YearHolidayLeaveData(
     val yearKey: String,
     val holidays: List<PublicHoliday>,
     val phAvailedByEmployee: Map<String, Map<String, String>>,
-    val specialLeavesByEmployee: Map<String, Map<String, String>>
+    val specialLeavesByEmployee: Map<String, Map<String, String>>,
+    val isLockedByEmployee: Map<String, Boolean> = emptyMap()
 )
 
 object PublicHolidayLeaveStore {
@@ -101,6 +103,7 @@ object PublicHolidayLeaveStore {
     private const val KEY_HOLIDAYS_BY_YEAR = "holidays_by_year_json"
     private const val KEY_PH_AVAILED_BY_YEAR_EMP = "ph_availed_by_year_emp_json"
     private const val KEY_SPECIAL_LEAVE_BY_YEAR_EMP = "special_leave_by_year_emp_json"
+    private const val KEY_LOCKED_BY_YEAR_EMP = "locked_by_year_emp_json"
 
     private val strictDateFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("dd-MM-uuuu", Locale.US)
@@ -221,6 +224,42 @@ object PublicHolidayLeaveStore {
         }
     }
 
+    // --- Record Lock & Unlock Management ---
+
+    fun isRecordLocked(context: Context, yearKey: String, employeeId: String): Boolean {
+        if (employeeId.isBlank() || yearKey.isBlank()) return false
+        synchronized(lock) {
+            val root = readJsonObject(context, KEY_LOCKED_BY_YEAR_EMP)
+            return root.optBoolean("$yearKey|$employeeId", false)
+        }
+    }
+
+    fun setRecordLocked(
+        context: Context,
+        yearKey: String,
+        employeeId: String,
+        isLocked: Boolean,
+        onCloudResult: ((Boolean) -> Unit)? = null
+    ): Result<Unit> {
+        val appContext = context.applicationContext
+        if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
+            onCloudResult?.invoke(false)
+            return Result.failure(SecurityException("Permission denied."))
+        }
+        if (employeeId.isBlank() || yearKey.isBlank()) {
+            onCloudResult?.invoke(false)
+            return Result.failure(IllegalArgumentException("Invalid employee or year."))
+        }
+        synchronized(lock) {
+            val root = readJsonObject(appContext, KEY_LOCKED_BY_YEAR_EMP)
+            val compositeKey = "$yearKey|$employeeId"
+            root.put(compositeKey, isLocked)
+            writeJsonObject(appContext, KEY_LOCKED_BY_YEAR_EMP, root)
+        }
+        FirestoreSyncManager.pushHolidayLeaveYear(appContext, yearKey, onCloudResult = onCloudResult)
+        return Result.success(Unit)
+    }
+
     // --- Public Holiday CRUD ---
 
     fun getPublicHolidays(context: Context, yearKey: String): List<PublicHoliday> {
@@ -263,6 +302,10 @@ object PublicHolidayLeaveStore {
         }
 
         val targetYearKey = parseDateOrNull(normDate)?.let { formatCalendarYearKey(it.year) } ?: yearKey
+        if (isRecordLocked(appContext, targetYearKey, "")) {
+            onCloudResult?.invoke(false)
+            return Result.failure(IllegalStateException("ही नोंद लॉक आहे. बदलांसाठी प्रथम Unlock करा."))
+        }
 
         val addedHoliday = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
@@ -435,6 +478,10 @@ object PublicHolidayLeaveStore {
             onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Permission denied."))
         }
+        if (isRecordLocked(appContext, yearKey, employeeId)) {
+            onCloudResult?.invoke(false)
+            return Result.failure(IllegalStateException("ही नोंद लॉक आहे. बदलांसाठी प्रथम Unlock करा."))
+        }
         if (employeeId.isBlank() || holidayId.isBlank()) {
             onCloudResult?.invoke(false)
             return Result.failure(IllegalArgumentException("Invalid employee or holiday."))
@@ -493,6 +540,10 @@ object PublicHolidayLeaveStore {
             onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Permission denied."))
         }
+        if (isRecordLocked(appContext, yearKey, employeeId)) {
+            onCloudResult?.invoke(false)
+            return Result.failure(IllegalStateException("ही नोंद लॉक आहे. बदलांसाठी प्रथम Unlock करा."))
+        }
         val modified = synchronized(lock) {
             val root = readJsonObject(appContext, KEY_PH_AVAILED_BY_YEAR_EMP)
             val compositeKey = "$yearKey|$employeeId"
@@ -549,6 +600,10 @@ object PublicHolidayLeaveStore {
         if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
             onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Permission denied."))
+        }
+        if (isRecordLocked(appContext, yearKey, employeeId)) {
+            onCloudResult?.invoke(false)
+            return Result.failure(IllegalStateException("ही नोंद लॉक आहे. बदलांसाठी प्रथम Unlock करा."))
         }
         if (employeeId.isBlank() || slotNumber !in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR) {
             onCloudResult?.invoke(false)
@@ -626,6 +681,10 @@ object PublicHolidayLeaveStore {
         if (!RoleAccessController.canModifyEmployee(appContext, employeeId)) {
             onCloudResult?.invoke(false)
             return Result.failure(SecurityException("Permission denied."))
+        }
+        if (isRecordLocked(appContext, yearKey, employeeId)) {
+            onCloudResult?.invoke(false)
+            return Result.failure(IllegalStateException("ही नोंद लॉक आहे. बदलांसाठी प्रथम Unlock करा."))
         }
         if (employeeId.isBlank() || slotNumber !in 1..TOTAL_SPECIAL_LEAVES_PER_YEAR) {
             onCloudResult?.invoke(false)
@@ -855,11 +914,21 @@ object PublicHolidayLeaveStore {
             }
         }
 
+        val lockedRoot = readJsonObject(context, KEY_LOCKED_BY_YEAR_EMP)
+        val lockedByEmp = linkedMapOf<String, Boolean>()
+        lockedRoot.keys().asSequence().filter { it.startsWith(prefix) }.sorted().forEach { compositeKey ->
+            val empId = compositeKey.removePrefix(prefix)
+            if (empId.isNotBlank()) {
+                lockedByEmp[empId] = lockedRoot.optBoolean(compositeKey, false)
+            }
+        }
+
         return YearHolidayLeaveData(
             yearKey = yearKey,
             holidays = holidays,
             phAvailedByEmployee = phByEmp,
-            specialLeavesByEmployee = spByEmp
+            specialLeavesByEmployee = spByEmp,
+            isLockedByEmployee = lockedByEmp
         )
     }
 

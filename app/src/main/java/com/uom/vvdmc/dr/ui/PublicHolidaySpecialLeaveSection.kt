@@ -37,6 +37,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
@@ -161,8 +163,9 @@ fun PublicHolidaySpecialLeaveSection(
     var empMenuExpanded by remember { mutableStateOf(false) }
     var yearMenuExpanded by remember { mutableStateOf(false) }
 
-    // Holiday Add/Edit Dialog State
+    // Holiday Add/Edit & Lock Dialog State
     var showHolidayDialog by remember { mutableStateOf(false) }
+    var showLockConfirmDialog by remember { mutableStateOf(false) }
     var editingHoliday by remember { mutableStateOf<PublicHoliday?>(null) }
     var deletingHoliday by remember { mutableStateOf<PublicHoliday?>(null) }
     var duplicateBannerMessage by remember { mutableStateOf<String?>(null) }
@@ -536,7 +539,38 @@ fun PublicHolidaySpecialLeaveSection(
                             }
                         }
 
-                        // A4 Portrait PDF Actions Row
+                        if (summary?.isLocked == true) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(10.dp),
+                                color = orangeSoftBg,
+                                border = BorderStroke(1.dp, orangeAccent.copy(alpha = 0.5f))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = orangeAccent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "Record Locked 🔒 — चुकून बदल किंवा डिलीट होणे टाळण्यासाठी ही नोंद सुरक्षित ठेवली आहे. (बदलांसाठी प्रथम Unlock करा).",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = orangeAccent,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        // A4 Portrait PDF & Lock/Unlock Actions Row
                         if (summary != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -553,7 +587,7 @@ fun PublicHolidaySpecialLeaveSection(
                                     ),
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1.35f)
+                                    modifier = Modifier.weight(1.2f)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PictureAsPdf,
@@ -564,44 +598,45 @@ fun PublicHolidaySpecialLeaveSection(
                                     Text("View A4 PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
 
-                                OutlinedButton(
-                                    onClick = {
-                                        AppHaptics.trigger(context)
-                                        PdfGeneratorService.generateAndSharePublicHolidaySpecialLeavePdf(context, summary)
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, orangeAccent.copy(alpha = 0.6f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Share,
-                                        contentDescription = "Share PDF",
-                                        tint = orangeAccent,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Share", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = orangeAccent)
-                                }
+                                val isLocked = summary.isLocked
+                                val lockBorderColor = if (isLocked) orangeAccent else MaterialTheme.colorScheme.outline
+                                val lockContentColor = if (isLocked) orangeAccent else MaterialTheme.colorScheme.onSurface
 
                                 OutlinedButton(
                                     onClick = {
                                         AppHaptics.trigger(context)
-                                        PdfGeneratorService.generateAndDownloadPublicHolidaySpecialLeavePdf(context, summary)
+                                        val member = selectedMember ?: return@OutlinedButton
+                                        if (isLocked) {
+                                            PublicHolidayLeaveStore.setRecordLocked(
+                                                context,
+                                                selectedYearKey,
+                                                member.id,
+                                                false
+                                            )
+                                            storeVersion++
+                                            Toast.makeText(context, "Record Unlocked 🔓", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            showLockConfirmDialog = true
+                                        }
                                     },
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, greenFg.copy(alpha = 0.6f)),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                    border = BorderStroke(1.dp, lockBorderColor),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = "Save PDF",
-                                        tint = greenFg,
+                                        imageVector = if (isLocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                        contentDescription = if (isLocked) "Unlock Record" else "Lock Record",
+                                        tint = lockContentColor,
                                         modifier = Modifier.size(15.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Save", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = greenFg)
+                                    Spacer(modifier = Modifier.width(5.dp))
+                                    Text(
+                                        text = if (isLocked) "Unlock 🔓" else "Lock Record 🔒",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = lockContentColor
+                                    )
                                 }
                             }
                         }
@@ -725,7 +760,7 @@ fun PublicHolidaySpecialLeaveSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (isAdmin) {
+                        if (isAdmin && !(summary?.isLocked ?: false)) {
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
@@ -783,7 +818,7 @@ fun PublicHolidaySpecialLeaveSection(
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (isAdmin) {
+                            if (isAdmin && !(summary?.isLocked ?: false)) {
                                 OutlinedButton(
                                     onClick = {
                                         AppHaptics.trigger(context)
@@ -869,7 +904,7 @@ fun PublicHolidaySpecialLeaveSection(
                                     }
                                 }
 
-                                if (isAdmin) {
+                                if (isAdmin && !(summary?.isLocked ?: false)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = {
@@ -911,7 +946,7 @@ fun PublicHolidaySpecialLeaveSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = isAdmin && selectedMember != null) {
+                                    .clickable(enabled = isAdmin && selectedMember != null && !(summary?.isLocked ?: false)) {
                                         AppHaptics.trigger(context)
                                         val member = selectedMember ?: return@clickable
                                         val seedDate = entry.availedDate.ifBlank { holiday.date }
@@ -986,7 +1021,7 @@ fun PublicHolidaySpecialLeaveSection(
                                         }
                                     }
 
-                                    if (entry.isAvailed && isAdmin && selectedMember != null) {
+                                    if (entry.isAvailed && isAdmin && selectedMember != null && !(summary?.isLocked ?: false)) {
                                         IconButton(
                                             onClick = {
                                                 AppHaptics.trigger(context)
@@ -1089,6 +1124,7 @@ fun PublicHolidaySpecialLeaveSection(
                 SpecialLeaveSlotRow(
                     slot = slot,
                     isAdmin = isAdmin,
+                    isLocked = summary.isLocked,
                     navyPrimary = navyPrimary,
                     orangeAccent = orangeAccent,
                     orangeSoftBg = orangeSoftBg,
@@ -1134,6 +1170,49 @@ fun PublicHolidaySpecialLeaveSection(
                 )
             }
         }
+    }
+
+    // Lock Record Confirmation Dialog
+    if (showLockConfirmDialog && selectedMember != null) {
+        AlertDialog(
+            onDismissRequest = { showLockConfirmDialog = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = orangeAccent)
+                    Text("Lock Record (नोंद लॉक करा)?", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                }
+            },
+            text = {
+                Text(
+                    "\"${EmployeeNameMapper.toEnglishDisplayName(selectedMember.fullName)}\" यांची $selectedYearKey ची नोंद लॉक करायची का?\n\nलॉक केल्यानंतर चुकून बदल किंवा डिलीट होणे टाळले जाईल. गरज पडल्यास नंतर Unlock करता येईल.",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        AppHaptics.trigger(context)
+                        PublicHolidayLeaveStore.setRecordLocked(
+                            context,
+                            selectedYearKey,
+                            selectedMember.id,
+                            true
+                        )
+                        showLockConfirmDialog = false
+                        storeVersion++
+                        Toast.makeText(context, "Record Locked 🔒", Toast.LENGTH_SHORT).show()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = navyPrimary)
+                ) {
+                    Text("Lock Record 🔒", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLockConfirmDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     // Add / Edit Public Holiday Dialog
@@ -1246,6 +1325,7 @@ private fun CompactKpiBox(
 private fun SpecialLeaveSlotRow(
     slot: SpecialLeaveSlot,
     isAdmin: Boolean,
+    isLocked: Boolean,
     navyPrimary: Color,
     orangeAccent: Color,
     orangeSoftBg: Color,
@@ -1261,7 +1341,7 @@ private fun SpecialLeaveSlotRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = isAdmin) {
+            .clickable(enabled = isAdmin && !isLocked) {
                 AppHaptics.trigger(context)
                 onPickDate()
             },
@@ -1341,7 +1421,7 @@ private fun SpecialLeaveSlotRow(
                             .size(16.dp)
                     )
                 }
-                if (slot.isAvailed && isAdmin) {
+                if (slot.isAvailed && isAdmin && !isLocked) {
                     IconButton(
                         onClick = {
                             AppHaptics.trigger(context)
