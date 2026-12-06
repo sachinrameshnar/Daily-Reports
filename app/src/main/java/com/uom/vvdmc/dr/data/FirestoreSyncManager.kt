@@ -2094,6 +2094,7 @@ object FirestoreSyncManager {
                 "holidays" to holidaysList,
                 "phAvailed" to yearData.phAvailedByEmployee,
                 "specialLeaves" to yearData.specialLeavesByEmployee,
+                "isLocked" to yearData.isLockedByEmployee,
                 "updatedAt" to System.currentTimeMillis()
             )
             db().collection(COL_HOLIDAY_LEAVES).document(cleanKey).set(data)

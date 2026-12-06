@@ -352,7 +352,7 @@ service cloud.firestore {
     }
 
     function isValidHolidaySpecialLeave(data, yearKey) {
-      return hasOnlyAllowedFields(['yearKey', 'holidays', 'phAvailed', 'specialLeaves', 'updatedAt']) &&
+      return hasOnlyAllowedFields(['yearKey', 'holidays', 'phAvailed', 'specialLeaves', 'isLocked', 'updatedAt']) &&
         hasRequiredFields(['yearKey', 'holidays', 'phAvailed', 'specialLeaves', 'updatedAt']) &&
         validString(data.yearKey, 4, 20) &&
         data.yearKey == yearKey &&
@@ -372,6 +372,7 @@ service cloud.firestore {
         data.phAvailed.size() <= 100 &&
         data.specialLeaves is map &&
         data.specialLeaves.size() <= 100 &&
+        (!('isLocked' in data) || data.isLocked is map) &&
         isPositiveInt(data.updatedAt);
     }
 
