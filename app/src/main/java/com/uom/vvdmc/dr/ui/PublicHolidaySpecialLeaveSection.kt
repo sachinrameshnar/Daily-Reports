@@ -169,6 +169,9 @@ fun PublicHolidaySpecialLeaveSection(
     var yearMenuExpanded by remember { mutableStateOf(false) }
 
     // Holiday Add/Edit & Lock Dialog State
+    var isRecordLockedState by remember(selectedYearKey, selectedMember?.id, storeVersion, holidayLeaveSyncVersion) {
+        mutableStateOf(selectedMember?.let { PublicHolidayLeaveStore.isRecordLocked(context, selectedYearKey, it.id) } ?: false)
+    }
     var showHolidayDialog by remember { mutableStateOf(false) }
     var showLockConfirmDialog by remember { mutableStateOf(false) }
     var editingHoliday by remember { mutableStateOf<PublicHoliday?>(null) }
@@ -581,7 +584,7 @@ fun PublicHolidaySpecialLeaveSection(
                             }
                         }
 
-                        if (summary?.isLocked == true) {
+                        if (isRecordLockedState) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(10.dp),
@@ -640,7 +643,7 @@ fun PublicHolidaySpecialLeaveSection(
                                     Text("View A4 PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
 
-                                val isLocked = summary.isLocked
+                                val isLocked = isRecordLockedState
                                 val lockBorderColor = if (isLocked) orangeAccent else MaterialTheme.colorScheme.outline
                                 val lockContentColor = if (isLocked) orangeAccent else MaterialTheme.colorScheme.onSurface
 
@@ -649,6 +652,7 @@ fun PublicHolidaySpecialLeaveSection(
                                         AppHaptics.trigger(context)
                                         val member = selectedMember ?: return@OutlinedButton
                                         if (isLocked) {
+                                            isRecordLockedState = false
                                             PublicHolidayLeaveStore.setRecordLocked(
                                                 context,
                                                 selectedYearKey,
@@ -802,7 +806,7 @@ fun PublicHolidaySpecialLeaveSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (isAdmin && !(summary?.isLocked ?: false)) {
+                        if (isAdmin && !isRecordLockedState) {
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
@@ -860,7 +864,7 @@ fun PublicHolidaySpecialLeaveSection(
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (isAdmin && !(summary?.isLocked ?: false)) {
+                            if (isAdmin && !isRecordLockedState) {
                                 OutlinedButton(
                                     onClick = {
                                         AppHaptics.trigger(context)
@@ -946,7 +950,7 @@ fun PublicHolidaySpecialLeaveSection(
                                     }
                                 }
 
-                                if (isAdmin && !(summary?.isLocked ?: false)) {
+                                if (isAdmin && !isRecordLockedState) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(
                                             onClick = {
@@ -988,7 +992,7 @@ fun PublicHolidaySpecialLeaveSection(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = isAdmin && selectedMember != null && !(summary?.isLocked ?: false)) {
+                                    .clickable(enabled = isAdmin && selectedMember != null && !isRecordLockedState) {
                                         AppHaptics.trigger(context)
                                         val member = selectedMember ?: return@clickable
                                         val seedDate = entry.availedDate.ifBlank { holiday.date }
@@ -1063,7 +1067,7 @@ fun PublicHolidaySpecialLeaveSection(
                                         }
                                     }
 
-                                    if (entry.isAvailed && isAdmin && selectedMember != null && !(summary?.isLocked ?: false)) {
+                                    if (entry.isAvailed && isAdmin && selectedMember != null && !isRecordLockedState) {
                                         IconButton(
                                             onClick = {
                                                 AppHaptics.trigger(context)
@@ -1234,6 +1238,7 @@ fun PublicHolidaySpecialLeaveSection(
                 Button(
                     onClick = {
                         AppHaptics.trigger(context)
+                        isRecordLockedState = true
                         PublicHolidayLeaveStore.setRecordLocked(
                             context,
                             selectedYearKey,
