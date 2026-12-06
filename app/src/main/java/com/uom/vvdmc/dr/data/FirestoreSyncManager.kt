@@ -1554,32 +1554,22 @@ object FirestoreSyncManager {
                 val remoteByKey = remoteYears.associateBy { it.yearKey }
 
                 val localYears = PublicHolidayLeaveStore.getAllYearHolidayLeaveData(appContext)
-                val preservedLocal = localYears.filter { local ->
-                    canSyncHolidayLeave() &&
-                        local.yearKey !in pendingDeletes && (
-                            local.yearKey in pendingUpserts ||
-                                (local.yearKey !in remoteByKey && local.yearKey !in knownCloudKeys)
-                            )
-                }
+
+                val allYearKeys = (remoteByKey.keys + localYears.map { it.yearKey }).distinct() - pendingDeletes
+                val mergedYears = allYearKeys.map { yearKey ->
+                    val remoteData = remoteByKey[yearKey]
+                    val localData = localYears.firstOrNull { it.yearKey == yearKey }
+                    mergeYearHolidayLeaveData(remoteData, localData)
+                }.sortedBy { PublicHolidayLeaveStore.extractStartYear(it.yearKey) }
 
                 if (!snapshot.metadata.hasPendingWrites() && canSyncHolidayLeave()) {
-                    val unqueued = localYears.filter {
-                        it.yearKey !in remoteByKey &&
-                            it.yearKey !in knownCloudKeys &&
-                            it.yearKey !in pendingDeletes &&
-                            it.yearKey !in pendingUpserts
+                    val unqueued = mergedYears.filter {
+                        it.yearKey !in remoteByKey ||
+                            it.yearKey in pendingUpserts ||
+                            (it.yearKey !in knownCloudKeys && it.yearKey !in pendingDeletes)
                     }
                     unqueued.forEach { pushHolidayLeaveYearData(it) }
                 }
-
-                val preservedKeys = preservedLocal.map { it.yearKey }.toSet()
-                val acceptedRemote = remoteYears.filter {
-                    it.yearKey !in pendingDeletes && it.yearKey !in preservedKeys
-                }
-
-                val mergedYears = (acceptedRemote + preservedLocal)
-                    .distinctBy { it.yearKey }
-                    .sortedBy { PublicHolidayLeaveStore.extractStartYear(it.yearKey) }
 
                 if (PublicHolidayLeaveStore.replaceAllFromCloud(appContext, mergedYears)) {
                     _holidayLeaveSyncVersion.value++
@@ -1590,6 +1580,51 @@ object FirestoreSyncManager {
                 }
                 refreshSyncStatus(appContext, markSyncedNow = true)
             }
+    }
+
+    private fun mergeYearHolidayLeaveData(
+        remote: YearHolidayLeaveData?,
+        local: YearHolidayLeaveData?
+    ): YearHolidayLeaveData {
+        if (remote == null && local == null) {
+            return YearHolidayLeaveData(
+                yearKey = "",
+                holidays = emptyList(),
+                phAvailedByEmployee = emptyMap(),
+                specialLeavesByEmployee = emptyMap()
+            )
+        }
+        if (remote == null) return local!!
+        if (local == null) return remote
+
+        val combinedHolidays = (local.holidays + remote.holidays)
+            .distinctBy { it.id }
+            .distinctBy { "${it.date}|${it.name.trim().lowercase(java.util.Locale.ROOT)}" }
+            .sortedWith(
+                compareBy<PublicHoliday> { PublicHolidayLeaveStore.sortableDateKey(it.date) }
+                    .thenBy { it.name.trim().lowercase(java.util.Locale.ROOT) }
+            )
+
+        val allPhEmpIds = (local.phAvailedByEmployee.keys + remote.phAvailedByEmployee.keys).distinct()
+        val mergedPhAvailed = allPhEmpIds.associateWith { empId ->
+            val remoteMap = remote.phAvailedByEmployee[empId].orEmpty()
+            val localMap = local.phAvailedByEmployee[empId].orEmpty()
+            remoteMap + localMap
+        }
+
+        val allSpEmpIds = (local.specialLeavesByEmployee.keys + remote.specialLeavesByEmployee.keys).distinct()
+        val mergedSpecialLeaves = allSpEmpIds.associateWith { empId ->
+            val remoteMap = remote.specialLeavesByEmployee[empId].orEmpty()
+            val localMap = local.specialLeavesByEmployee[empId].orEmpty()
+            remoteMap + localMap
+        }
+
+        return YearHolidayLeaveData(
+            yearKey = remote.yearKey.ifBlank { local.yearKey },
+            holidays = combinedHolidays,
+            phAvailedByEmployee = mergedPhAvailed,
+            specialLeavesByEmployee = mergedSpecialLeaves
+        )
     }
 
     // --- Flush Offline Pending Queue When Online ---
