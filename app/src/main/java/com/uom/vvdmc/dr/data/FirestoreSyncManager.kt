@@ -2073,6 +2073,13 @@ object FirestoreSyncManager {
                 }
                 .addOnFailureListener { e ->
                     Log.w(TAG, "Deferred pushHolidayLeaveYearData($cleanKey) - queued for retry", e)
+                    if (e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                        e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    ) {
+                        appCtx?.let { ctx ->
+                            removeFromSyncSet(ctx, KEY_PENDING_HOLIDAY_YEAR_UPSERTS, cleanKey)
+                        }
+                    }
                     refreshSyncStatus(appCtx, lastError = e.localizedMessage)
                     onCloudResult?.invoke(false)
                 }

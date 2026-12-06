@@ -632,8 +632,8 @@ service cloud.firestore {
 
     match /holiday_special_leaves/{yearKey} {
       allow read: if isAuthenticated();
-      allow create: if isAdminUser() && isValidHolidaySpecialLeave(request.resource.data, yearKey);
-      allow update: if isAdminUser() &&
+      allow create: if (isAdminUser() || isEmployeeUser()) && isValidHolidaySpecialLeave(request.resource.data, yearKey);
+      allow update: if (isAdminUser() || isEmployeeUser()) &&
         isValidHolidaySpecialLeave(request.resource.data, yearKey) &&
         areImmutableFieldsUnchanged(['yearKey']);
       allow delete: if isAdminUser();
