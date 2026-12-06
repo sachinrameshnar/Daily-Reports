@@ -419,11 +419,13 @@ fun PublicHolidaySpecialLeaveSection(
                             loadEmployeePhotoBitmap(context, selectedMember.id)
                         }
                         var fittedNameSize by remember(selectedMember.id) { mutableFloatStateOf(16.5f) }
+                        val displayName = EmployeeNameMapper.toEnglishDisplayName(selectedMember.fullName)
 
-                        Surface(
+                        Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surface,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                             border = BorderStroke(1.dp, cardBorder)
                         ) {
                             Row(
@@ -451,89 +453,74 @@ fun PublicHolidaySpecialLeaveSection(
                                     )
                                 }
 
-                                // Center Employee Card with Avatar + Name + Emp No + Dropdown
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(horizontal = 2.dp)
+                                        .padding(horizontal = 4.dp)
                                 ) {
-                                    Surface(
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(RoundedCornerShape(10.dp))
                                             .clickable {
                                                 AppHaptics.trigger(context)
                                                 empMenuExpanded = true
-                                            },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = blueSoftBg,
-                                        border = BorderStroke(1.dp, navyPrimary.copy(alpha = 0.25f))
+                                            }
+                                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
                                     ) {
-                                        Row(
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 8.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(blueSoftBg),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            Row(
-                                                modifier = Modifier.weight(1f),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(36.dp)
-                                                        .clip(CircleShape)
-                                                        .background(navyPrimary),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    if (empPhoto != null) {
-                                                        Image(
-                                                            bitmap = empPhoto,
-                                                            contentDescription = selectedMember.fullName,
-                                                            contentScale = ContentScale.Crop,
-                                                            modifier = Modifier.fillMaxSize()
-                                                        )
-                                                    } else {
-                                                        Icon(
-                                                            imageVector = Icons.Default.Person,
-                                                            contentDescription = null,
-                                                            tint = Color.White,
-                                                            modifier = Modifier.size(18.dp)
-                                                        )
-                                                    }
-                                                }
+                                            if (empPhoto != null) {
+                                                Image(
+                                                    bitmap = empPhoto,
+                                                    contentDescription = displayName,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Default.Person,
+                                                    contentDescription = null,
+                                                    tint = navyPrimary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
 
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = EmployeeNameMapper.toEnglishDisplayName(selectedMember.fullName),
-                                                        fontSize = fittedNameSize.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                        onTextLayout = { layoutResult ->
-                                                            if (layoutResult.hasVisualOverflow && fittedNameSize > 12.5f) {
-                                                                fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(12.5f)
-                                                            }
-                                                        }
-                                                    )
-                                                    Text(
-                                                        text = "Emp No: ${selectedMember.employeeNo.ifBlank { selectedMember.id }}",
-                                                        fontSize = 11.sp,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
+                                        Spacer(modifier = Modifier.width(8.dp))
+
+                                        Text(
+                                            text = displayName,
+                                            fontSize = fittedNameSize.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                            onTextLayout = { layoutResult ->
+                                                if (layoutResult.hasVisualOverflow && fittedNameSize > 13.5f) {
+                                                    fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(13.5f)
                                                 }
                                             }
+                                        )
 
-                                            Icon(
-                                                imageVector = Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Select Staff",
-                                                tint = if (isDark) Color(0xFF90CAF9) else navyPrimary
-                                            )
-                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowDown,
+                                            contentDescription = "Select Staff",
+                                            tint = if (isDark) Color(0xFF90CAF9) else navyPrimary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
 
                                     DropdownMenu(
