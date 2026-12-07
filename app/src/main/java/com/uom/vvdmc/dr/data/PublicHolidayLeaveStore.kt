@@ -259,34 +259,8 @@ object PublicHolidayLeaveStore {
 
     // --- Public Holiday CRUD ---
 
-    private fun seedDefaultPublicHolidays(context: Context, yearKey: String): Boolean {
-        val startYr = extractStartYear(yearKey)
-        val defaultList = listOf(
-            PublicHoliday("ph_default_${startYr}_01", yearKey, "प्रजासत्ताक दिन", String.format(Locale.US, "26-01-%04d", startYr), getMarathiDayName(String.format(Locale.US, "26-01-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_02", yearKey, "छत्रपती शिवाजी महाराज जयंती", String.format(Locale.US, "19-02-%04d", startYr), getMarathiDayName(String.format(Locale.US, "19-02-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_03", yearKey, "गुड फ्रायडे", String.format(Locale.US, "03-04-%04d", startYr), getMarathiDayName(String.format(Locale.US, "03-04-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_04", yearKey, "डॉ. बाबासाहेब आंबेडकर जयंती", String.format(Locale.US, "14-04-%04d", startYr), getMarathiDayName(String.format(Locale.US, "14-04-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_05", yearKey, "महाराष्ट्र दिन", String.format(Locale.US, "01-05-%04d", startYr), getMarathiDayName(String.format(Locale.US, "01-05-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_06", yearKey, "बकरी ईद", String.format(Locale.US, "27-05-%04d", startYr), getMarathiDayName(String.format(Locale.US, "27-05-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_07", yearKey, "स्वातंत्र्य दिन", String.format(Locale.US, "15-08-%04d", startYr), getMarathiDayName(String.format(Locale.US, "15-08-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_08", yearKey, "श्री गणेश चतुर्थी", String.format(Locale.US, "14-09-%04d", startYr), getMarathiDayName(String.format(Locale.US, "14-09-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_09", yearKey, "महात्मा गांधी जयंती", String.format(Locale.US, "02-10-%04d", startYr), getMarathiDayName(String.format(Locale.US, "02-10-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_10", yearKey, "दिवाळी (लक्ष्मीपूजन)", String.format(Locale.US, "08-11-%04d", startYr), getMarathiDayName(String.format(Locale.US, "08-11-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_11", yearKey, "नाताळ", String.format(Locale.US, "25-12-%04d", startYr), getMarathiDayName(String.format(Locale.US, "25-12-%04d", startYr)))
-        )
-        val appContext = context.applicationContext
-        val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
-        if (root.has(yearKey)) return false
-        val arr = JSONArray()
-        defaultList.forEach { arr.put(it.toJson()) }
-        root.put(yearKey, arr)
-        writeJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR, root)
-        return true
-    }
-
     fun getPublicHolidays(context: Context, yearKey: String): List<PublicHoliday> {
         synchronized(lock) {
-            seedDefaultPublicHolidays(context, yearKey)
             val root = readJsonObject(context, KEY_HOLIDAYS_BY_YEAR)
             val arr = root.optJSONArray(yearKey) ?: return emptyList()
             val list = mutableListOf<PublicHoliday>()
