@@ -1243,7 +1243,7 @@ fun PublicHolidaySpecialLeaveSection(
                 SpecialLeaveSlotRow(
                     slot = slot,
                     isAdmin = isAdmin,
-                    isLocked = summary.isLocked,
+                    isLocked = isRecordLockedState,
                     navyPrimary = navyPrimary,
                     orangeAccent = orangeAccent,
                     orangeSoftBg = orangeSoftBg,
