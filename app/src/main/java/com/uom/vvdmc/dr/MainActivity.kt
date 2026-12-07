@@ -1039,6 +1039,7 @@ fun DailyReportsApp(
                             expanded = AdminMenuCategory.REPORTS_BILLING in expandedCategories,
                             hasActiveChild = reportsActive,
                             accentColor = navSelectedColor,
+                            categoryColor = if (effectiveDarkTheme) Color(0xFF64B5F6) else Color(0xFF1565C0),
                             onToggle = { toggleCategory(AdminMenuCategory.REPORTS_BILLING) }
                         ) {
                             reportDestinations.forEach { item ->
@@ -1090,6 +1091,7 @@ fun DailyReportsApp(
                             expanded = AdminMenuCategory.CLOUD_CONFIG in expandedCategories,
                             hasActiveChild = cloudConfigActive,
                             accentColor = navSelectedColor,
+                            categoryColor = if (effectiveDarkTheme) Color(0xFFB388FF) else Color(0xFF5E35B1),
                             onToggle = { toggleCategory(AdminMenuCategory.CLOUD_CONFIG) }
                         ) {
                             NavigationDrawerItem(
@@ -1220,6 +1222,7 @@ fun DailyReportsApp(
                             expanded = AdminMenuCategory.SYSTEM_MAINTENANCE in expandedCategories,
                             hasActiveChild = maintenanceActive,
                             accentColor = navSelectedColor,
+                            categoryColor = if (effectiveDarkTheme) Color(0xFF80CBC4) else Color(0xFF00796B),
                             onToggle = { toggleCategory(AdminMenuCategory.SYSTEM_MAINTENANCE) }
                         ) {
                             NavigationDrawerItem(
@@ -1758,6 +1761,7 @@ private fun AdminDrawerCategory(
     expanded: Boolean,
     hasActiveChild: Boolean,
     accentColor: Color,
+    categoryColor: Color = if (isAppDarkTheme()) Color(0xFFFFB74D) else Color(0xFF1B365D),
     onToggle: () -> Unit,
     content: @Composable () -> Unit,
 ) {
@@ -1767,13 +1771,12 @@ private fun AdminDrawerCategory(
         label = "drawer_category_arrow"
     )
 
-    val headerBrandColor = if (isDark) Color(0xFFFFB74D) else Color(0xFF1B365D)
-    val headerTint = if (hasActiveChild) accentColor else headerBrandColor
+    val headerTint = if (hasActiveChild) accentColor else categoryColor
 
     val headerBg = when {
-        hasActiveChild -> accentColor.copy(alpha = 0.14f)
-        expanded -> if (isDark) Color(0xFF1B3047) else Color(0xFFEBF3FC)
-        else -> if (isDark) Color(0xFF142436) else Color(0xFFF1F5FB)
+        hasActiveChild -> accentColor.copy(alpha = 0.12f)
+        expanded -> categoryColor.copy(alpha = if (isDark) 0.18f else 0.10f)
+        else -> categoryColor.copy(alpha = if (isDark) 0.10f else 0.05f)
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1784,13 +1787,7 @@ private fun AdminDrawerCategory(
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onToggle),
             shape = RoundedCornerShape(12.dp),
-            color = headerBg,
-            border = BorderStroke(
-                1.dp,
-                if (hasActiveChild) accentColor.copy(alpha = 0.4f)
-                else if (expanded) headerBrandColor.copy(alpha = 0.3f)
-                else headerBrandColor.copy(alpha = 0.18f)
-            )
+            color = headerBg
         ) {
             Row(
                 modifier = Modifier
@@ -1808,7 +1805,7 @@ private fun AdminDrawerCategory(
                 Text(
                     text = title,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontWeight = FontWeight.Bold,
                     color = headerTint,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
