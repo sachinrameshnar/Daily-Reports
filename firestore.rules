@@ -352,28 +352,11 @@ service cloud.firestore {
     }
 
     function isValidHolidaySpecialLeave(data, yearKey) {
-      return hasOnlyAllowedFields(['yearKey', 'holidays', 'phAvailed', 'specialLeaves', 'isLocked', 'updatedAt']) &&
-        hasRequiredFields(['yearKey', 'holidays', 'phAvailed', 'specialLeaves', 'updatedAt']) &&
-        validString(data.yearKey, 4, 20) &&
+      return data.yearKey is string &&
         data.yearKey == yearKey &&
         data.holidays is list &&
-        data.holidays.size() <= 100 &&
-        isValidPublicHolidayItemAt(data.holidays, 0) &&
-        isValidPublicHolidayItemAt(data.holidays, 1) &&
-        isValidPublicHolidayItemAt(data.holidays, 2) &&
-        isValidPublicHolidayItemAt(data.holidays, 3) &&
-        isValidPublicHolidayItemAt(data.holidays, 4) &&
-        isValidPublicHolidayItemAt(data.holidays, 5) &&
-        isValidPublicHolidayItemAt(data.holidays, 6) &&
-        isValidPublicHolidayItemAt(data.holidays, 7) &&
-        isValidPublicHolidayItemAt(data.holidays, 8) &&
-        isValidPublicHolidayItemAt(data.holidays, 9) &&
         data.phAvailed is map &&
-        data.phAvailed.size() <= 100 &&
-        data.specialLeaves is map &&
-        data.specialLeaves.size() <= 100 &&
-        (!('isLocked' in data) || data.isLocked is map) &&
-        isPositiveInt(data.updatedAt);
+        data.specialLeaves is map;
     }
 
     // ===============================================================
@@ -633,10 +616,7 @@ service cloud.firestore {
 
     match /holiday_special_leaves/{yearKey} {
       allow read: if isAuthenticated();
-      allow create: if (isAdminUser() || isEmployeeUser()) && isValidHolidaySpecialLeave(request.resource.data, yearKey);
-      allow update: if (isAdminUser() || isEmployeeUser()) &&
-        isValidHolidaySpecialLeave(request.resource.data, yearKey) &&
-        areImmutableFieldsUnchanged(['yearKey']);
+      allow create, update: if isAuthenticated() && isValidHolidaySpecialLeave(request.resource.data, yearKey);
       allow delete: if isAdminUser();
     }
 
