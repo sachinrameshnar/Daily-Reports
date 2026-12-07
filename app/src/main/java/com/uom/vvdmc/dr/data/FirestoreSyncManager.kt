@@ -1103,16 +1103,6 @@ object FirestoreSyncManager {
                         )
                 }
 
-                if (!snapshot.metadata.hasPendingWrites() && isAdminSession()) {
-                    val unqueued = localStaff.filter {
-                        it.id !in remoteById &&
-                            it.id !in knownCloudIds &&
-                            it.id !in pendingDeletes &&
-                            it.id !in pendingUpserts
-                    }
-                    unqueued.forEach { pushStaffMember(it) }
-                }
-
                 val preservedIds = preservedLocal.map { it.id }.toSet()
                 val acceptedRemote = remoteStaff.filter {
                     it.id !in pendingDeletes && it.id !in preservedIds
@@ -1203,16 +1193,6 @@ object FirestoreSyncManager {
                             local.monthYearKey in pendingUpserts ||
                                 (local.monthYearKey !in remoteByKey && local.monthYearKey !in knownCloudKeys)
                             )
-                }
-
-                if (!snapshot.metadata.hasPendingWrites() && isAdminSession()) {
-                    val unqueued = localSchedules.filter {
-                        it.monthYearKey !in remoteByKey &&
-                            it.monthYearKey !in knownCloudKeys &&
-                            it.monthYearKey !in pendingDeletes &&
-                            it.monthYearKey !in pendingUpserts
-                    }
-                    unqueued.forEach { pushMonthlySchedule(it) }
                 }
 
                 val preservedKeys = preservedLocal.map { it.monthYearKey }.toSet()
@@ -1548,8 +1528,6 @@ object FirestoreSyncManager {
                     )
                 }
 
-                val knownCloudKeys = getSyncSet(appContext, KEY_KNOWN_CLOUD_HOLIDAY_YEAR_KEYS)
-                val pendingUpserts = getSyncSet(appContext, KEY_PENDING_HOLIDAY_YEAR_UPSERTS)
                 val pendingDeletes = getSyncSet(appContext, KEY_PENDING_HOLIDAY_YEAR_DELETES)
                 val remoteByKey = remoteYears.associateBy { it.yearKey }
 
@@ -1561,15 +1539,6 @@ object FirestoreSyncManager {
                     val localData = localYears.firstOrNull { it.yearKey == yearKey }
                     mergeYearHolidayLeaveData(remoteData, localData)
                 }.sortedBy { PublicHolidayLeaveStore.extractStartYear(it.yearKey) }
-
-                if (!snapshot.metadata.hasPendingWrites() && canSyncHolidayLeave()) {
-                    val unqueued = mergedYears.filter {
-                        it.yearKey !in remoteByKey ||
-                            it.yearKey in pendingUpserts ||
-                            (it.yearKey !in knownCloudKeys && it.yearKey !in pendingDeletes)
-                    }
-                    unqueued.forEach { pushHolidayLeaveYearData(it) }
-                }
 
                 if (PublicHolidayLeaveStore.replaceAllFromCloud(appContext, mergedYears)) {
                     _holidayLeaveSyncVersion.value++
