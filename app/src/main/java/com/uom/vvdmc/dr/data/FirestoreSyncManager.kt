@@ -192,10 +192,7 @@ object FirestoreSyncManager {
         return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
     }
 
-    private fun canSyncHolidayLeave(): Boolean {
-        val ctx = appCtx ?: return false
-        return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
-    }
+    private fun canSyncHolidayLeave(): Boolean = true
 
     private fun scrubNonAdminPendingQueue(context: Context) {
         if (RoleAccessController.isAdminFlavor()) return
