@@ -192,10 +192,7 @@ object FirestoreSyncManager {
         return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
     }
 
-    private fun canSyncHolidayLeave(): Boolean {
-        val ctx = appCtx ?: return false
-        return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
-    }
+    private fun canSyncHolidayLeave(): Boolean = false
 
     private fun scrubNonAdminPendingQueue(context: Context) {
         if (RoleAccessController.isAdminFlavor()) return
@@ -1481,15 +1478,16 @@ object FirestoreSyncManager {
                 }
             }
 
-        // 8. Public Holidays & Special Leaves (Offline-safe 3-way merge)
-        listeners += firestore.collection(COL_HOLIDAY_LEAVES)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    Log.w(TAG, "Holiday/Special Leave listener error", error)
-                    return@addSnapshotListener
-                }
-                if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
-                trackQuerySnapshotRead(appContext, COL_HOLIDAY_LEAVES, snapshot)
+        // 8. Public Holidays & Special Leaves (Disabled)
+        if (canSyncHolidayLeave()) {
+            listeners += firestore.collection(COL_HOLIDAY_LEAVES)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        Log.w(TAG, "Holiday/Special Leave listener error", error)
+                        return@addSnapshotListener
+                    }
+                    if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
+                    trackQuerySnapshotRead(appContext, COL_HOLIDAY_LEAVES, snapshot)
 
                 val remoteYears = snapshot.documents.mapNotNull { doc ->
                     val yearKey = (doc.getString("yearKey") ?: doc.id).trim()
@@ -1549,6 +1547,7 @@ object FirestoreSyncManager {
                 }
                 refreshSyncStatus(appContext, markSyncedNow = true)
             }
+        }
     }
 
     private fun mergeYearHolidayLeaveData(

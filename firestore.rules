@@ -351,13 +351,7 @@ service cloud.firestore {
       return list.size() <= idx || isValidPublicHolidayItem(list[idx]);
     }
 
-    function isValidHolidaySpecialLeave(data, yearKey) {
-      return data.yearKey is string &&
-        data.yearKey == yearKey &&
-        data.holidays is list &&
-        data.phAvailed is map &&
-        data.specialLeaves is map;
-    }
+
 
     // ===============================================================
     // Domain Validators (Used in BOTH create and update)
@@ -614,11 +608,7 @@ service cloud.firestore {
       allow delete: if isAdminUser();
     }
 
-    match /holiday_special_leaves/{yearKey} {
-      allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated() && isValidHolidaySpecialLeave(request.resource.data, yearKey);
-      allow delete: if isAdminUser();
-    }
+
 
     match /allowance_paid/{docId} {
       allow read: if isAuthenticated();
