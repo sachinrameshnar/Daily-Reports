@@ -884,7 +884,7 @@ fun DailyReportsApp(
                                     )
                                 },
                                 colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                    selectedContainerColor = Color.Transparent,
                                     selectedTextColor = navSelectedColor
                                 ),
                                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
@@ -1067,7 +1067,7 @@ fun DailyReportsApp(
                                         )
                                     },
                                     colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                        selectedContainerColor = Color.Transparent,
                                         selectedTextColor = navSelectedColor
                                     ),
                                     modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
@@ -1116,7 +1116,7 @@ fun DailyReportsApp(
                                     )
                                 },
                                 colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                    selectedContainerColor = Color.Transparent,
                                     selectedTextColor = navSelectedColor
                                 ),
                                 modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
@@ -1144,7 +1144,7 @@ fun DailyReportsApp(
                                     )
                                 },
                                 colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                    selectedContainerColor = Color.Transparent,
                                     selectedTextColor = navSelectedColor
                                 ),
                                 modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
@@ -1173,7 +1173,7 @@ fun DailyReportsApp(
                                         )
                                     },
                                     colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                        selectedContainerColor = Color.Transparent,
                                         selectedTextColor = navSelectedColor
                                     ),
                                     modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
@@ -1201,7 +1201,7 @@ fun DailyReportsApp(
                                         )
                                     },
                                     colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = navSelectedColor.copy(alpha = 0.14f),
+                                        selectedContainerColor = Color.Transparent,
                                         selectedTextColor = navSelectedColor
                                     ),
                                     modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
