@@ -594,88 +594,6 @@ fun PublicHolidaySpecialLeaveSection(
                             }
                         }
 
-                        val isHolidaySynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
-                        val syncBadgeBg = if (isHolidaySynced) greenBg else orangeSoftBg
-                        val syncBadgeFg = if (isHolidaySynced) greenFg else orangeAccent
-                        val syncBadgeIcon = if (isHolidaySynced) Icons.Default.CloudDone else Icons.Default.CloudUpload
-                        val syncBadgeText = if (isHolidaySynced) "Cloud Synced ✓" else if (syncStatus.isSyncing) "Syncing..." else "Pending Cloud Sync (${syncStatus.pendingHolidayLeavesCount})"
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    AppHaptics.trigger(context)
-                                    FirestoreSyncManager.pushHolidayLeaveYear(context, selectedYearKey)
-                                },
-                            shape = RoundedCornerShape(10.dp),
-                            color = syncBadgeBg,
-                            border = BorderStroke(1.dp, syncBadgeFg.copy(alpha = 0.35f))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = syncBadgeIcon,
-                                        contentDescription = null,
-                                        tint = syncBadgeFg,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = syncBadgeText,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = syncBadgeFg
-                                    )
-                                }
-                                Text(
-                                    text = "Tap to Sync 🔄",
-                                    fontSize = 10.5.sp,
-                                    color = syncBadgeFg.copy(alpha = 0.85f),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-
-                        if (isRecordLockedState) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
-                                color = orangeSoftBg,
-                                border = BorderStroke(1.dp, orangeAccent.copy(alpha = 0.5f))
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Lock,
-                                        contentDescription = null,
-                                        tint = orangeAccent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "Record Locked 🔒 — चुकून बदल किंवा डिलीट होणे टाळण्यासाठी ही नोंद सुरक्षित ठेवली आहे. (बदलांसाठी प्रथम Unlock करा).",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = orangeAccent,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
                         // A4 Portrait PDF & Lock/Unlock Actions Row
                         if (summary != null) {
                             Row(
@@ -1002,24 +920,12 @@ fun PublicHolidaySpecialLeaveSection(
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = "${holiday.date} • ${holiday.resolvedCombinedDay()}",
-                                                fontSize = 11.5.sp,
-                                                color = if (isDark) Color(0xFF90CAF9) else navyPrimary,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            val isPhSynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
-                                            Icon(
-                                                imageVector = if (isPhSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
-                                                contentDescription = if (isPhSynced) "Cloud Synced" else "Pending Sync",
-                                                tint = if (isPhSynced) greenFg else orangeAccent,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
+                                        Text(
+                                            text = "${holiday.date} • ${holiday.resolvedCombinedDay()}",
+                                            fontSize = 11.5.sp,
+                                            color = if (isDark) Color(0xFF90CAF9) else navyPrimary,
+                                            fontWeight = FontWeight.Medium
+                                        )
                                     }
                                 }
 
@@ -1498,25 +1404,12 @@ private fun SpecialLeaveSlotRow(
                 }
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = slot.label,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        val syncStatus by FirestoreSyncManager.syncStatus.collectAsState()
-                        val isSpSynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
-                        Icon(
-                            imageVector = if (isSpSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
-                            contentDescription = if (isSpSynced) "Cloud Synced" else "Pending Sync",
-                            tint = if (isSpSynced) greenFg else orangeAccent,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                    Text(
+                        text = slot.label,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                     if (slot.isAvailed) {
                         Text(
                             text = "${slot.availedDate} • ${slot.dayEnglish} (${slot.dayMarathi})",
