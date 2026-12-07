@@ -130,13 +130,26 @@ private fun getStaffChangesFolderUrl(context: Context): String {
 
 private fun openGoogleDriveFolder(context: Context, url: String) {
     AppHaptics.trigger(context)
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+    val cleanUrl = url.trim()
+    if (cleanUrl.isBlank()) return
+
+    val uri = Uri.parse(cleanUrl)
+    val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+
     try {
-        context.startActivity(intent)
+        context.startActivity(browserIntent)
     } catch (_: Exception) {
-        Toast.makeText(context, "Google Drive Browser उघडता आले नाही.", Toast.LENGTH_SHORT).show()
+        try {
+            val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(fallbackIntent)
+        } catch (_: Exception) {
+            Toast.makeText(context, "ब्राऊझर उघडता आले नाही.", Toast.LENGTH_SHORT).show()
+        }
     }
 }
 
@@ -645,10 +658,10 @@ fun PdfBillsScreen(
                         val currentStaffChangesYear = selectedHolidayYearKey.ifBlank { "2026" }
                         item(key = "staff_changes_card_${currentStaffChangesYear}") {
                             MonthlyPdfBillCard(
-                                monthTitle = "Staff Changes PDF $currentStaffChangesYear",
-                                summaryBadge = "Google Drive PDF",
-                                cardTitle = "Security Guards Postings & Order $currentStaffChangesYear",
-                                cardSubtitle = "Staff Changes Google Drive Document · PDF",
+                                monthTitle = "Staff Changes $currentStaffChangesYear",
+                                summaryBadge = "Google Drive",
+                                cardTitle = "Staff Changes PDF $currentStaffChangesYear",
+                                cardSubtitle = "वर्ष $currentStaffChangesYear साठी कर्मचारी बदल दस्तऐवज",
                                 leadingIcon = Icons.Default.FolderShared,
                                 leadingTint = if (isDark) Color(0xFF64B5F6) else Color(0xFF1565C0),
                                 onViewPdf = {
@@ -657,8 +670,8 @@ fun PdfBillsScreen(
                                 onSharePdf = {
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "Security Guards Postings & Order $currentStaffChangesYear")
-                                        putExtra(Intent.EXTRA_TEXT, "Security Guards Postings & Order $currentStaffChangesYear\nGoogle Drive Folder Link:\n$staffChangesFolderUrl")
+                                        putExtra(Intent.EXTRA_SUBJECT, "Staff Changes PDF $currentStaffChangesYear")
+                                        putExtra(Intent.EXTRA_TEXT, "Staff Changes PDF $currentStaffChangesYear\nGoogle Drive Link:\n$staffChangesFolderUrl")
                                     }
                                     context.startActivity(Intent.createChooser(shareIntent, "Share Staff Changes PDF Link"))
                                 },
