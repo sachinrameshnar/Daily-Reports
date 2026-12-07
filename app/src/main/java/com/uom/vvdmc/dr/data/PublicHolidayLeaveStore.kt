@@ -316,10 +316,13 @@ object PublicHolidayLeaveStore {
                 val obj = arr.optJSONObject(i) ?: continue
                 list.add(PublicHoliday.fromJson(obj, yearKey))
             }
-            return list.sortedWith(
-                compareBy<PublicHoliday> { sortableDateKey(it.date) }
-                    .thenBy { it.name.lowercase(Locale.ROOT) }
-            )
+            return list
+                .distinctBy { it.id }
+                .distinctBy { it.date }
+                .sortedWith(
+                    compareBy<PublicHoliday> { sortableDateKey(it.date) }
+                        .thenBy { it.name.lowercase(Locale.ROOT) }
+                )
         }
     }
 

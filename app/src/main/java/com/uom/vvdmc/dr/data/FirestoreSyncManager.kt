@@ -1566,9 +1566,14 @@ object FirestoreSyncManager {
         if (remote == null) return local!!
         if (local == null) return remote
 
-        val combinedHolidays = (local.holidays + remote.holidays)
+        val combinedHolidays = if (remote.holidays.isNotEmpty()) {
+            remote.holidays
+        } else {
+            local.holidays
+        }
+        val deduplicatedHolidays = combinedHolidays
             .distinctBy { it.id }
-            .distinctBy { "${it.date}|${it.name.trim().lowercase(java.util.Locale.ROOT)}" }
+            .distinctBy { it.date }
             .sortedWith(
                 compareBy<PublicHoliday> { PublicHolidayLeaveStore.sortableDateKey(it.date) }
                     .thenBy { it.name.trim().lowercase(java.util.Locale.ROOT) }
@@ -1597,7 +1602,7 @@ object FirestoreSyncManager {
 
         return YearHolidayLeaveData(
             yearKey = remote.yearKey.ifBlank { local.yearKey },
-            holidays = combinedHolidays,
+            holidays = deduplicatedHolidays,
             phAvailedByEmployee = mergedPhAvailed,
             specialLeavesByEmployee = mergedSpecialLeaves,
             isLockedByEmployee = mergedIsLocked
