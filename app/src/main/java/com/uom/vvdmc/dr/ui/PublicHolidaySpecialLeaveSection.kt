@@ -256,17 +256,11 @@ fun PublicHolidaySpecialLeaveSection(
                                 )
                             }
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            // Calendar Year Stepper & Dropdown right beside "Public Holiday & Special Leave"
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color.White.copy(alpha = 0.14f)
                             ) {
-                                CloudSyncTopBarAction(compact = true)
-
-                                // Calendar Year Stepper & Dropdown right beside "Public Holiday & Special Leave"
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = Color.White.copy(alpha = 0.14f)
-                                ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -367,7 +361,6 @@ fun PublicHolidaySpecialLeaveSection(
                                 }
                             }
                         }
-                    }
 
                     // Bottom White KPI Strip
                     if (summary != null) {
