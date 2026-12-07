@@ -1489,7 +1489,7 @@ object FirestoreSyncManager {
                         Log.w(TAG, "Holiday/Special Leave listener error", error)
                         return@addSnapshotListener
                     }
-                    if (snapshot == null || snapshot.metadata.isFromCache) return@addSnapshotListener
+                    if (snapshot == null) return@addSnapshotListener
                     trackQuerySnapshotRead(appContext, COL_HOLIDAY_LEAVES, snapshot)
 
                 val remoteYears = snapshot.documents.mapNotNull { doc ->
