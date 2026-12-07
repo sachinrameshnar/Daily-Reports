@@ -192,7 +192,10 @@ object FirestoreSyncManager {
         return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
     }
 
-    private fun canSyncHolidayLeave(): Boolean = false
+    private fun canSyncHolidayLeave(): Boolean {
+        val ctx = appCtx ?: return false
+        return RoleAccessController.isAdminSession(ctx) || RoleAccessController.isEmployeeSession(ctx)
+    }
 
     private fun scrubNonAdminPendingQueue(context: Context) {
         if (RoleAccessController.isAdminFlavor()) return
@@ -1517,12 +1520,14 @@ object FirestoreSyncManager {
 
                     val phAvailed = parseNestedStringMap(doc.get("phAvailed"))
                     val specialLeaves = parseNestedStringMap(doc.get("specialLeaves"))
+                    val isLockedMap = parseNestedBooleanMap(doc.get("isLocked"))
 
                     YearHolidayLeaveData(
                         yearKey = yearKey,
                         holidays = holidays,
                         phAvailedByEmployee = phAvailed,
-                        specialLeavesByEmployee = specialLeaves
+                        specialLeavesByEmployee = specialLeaves,
+                        isLockedByEmployee = isLockedMap
                     )
                 }
 
@@ -2884,6 +2889,19 @@ object FirestoreSyncManager {
             }
             if (parsedInner.isNotEmpty()) {
                 result[empId] = parsedInner
+            }
+        }
+        return result
+    }
+
+    private fun parseNestedBooleanMap(value: Any?): Map<String, Boolean> {
+        val outer = value as? Map<*, *> ?: return emptyMap()
+        val result = linkedMapOf<String, Boolean>()
+        outer.forEach { (empKey, boolVal) ->
+            val empId = (empKey as? String)?.trim().orEmpty()
+            val isLocked = boolVal as? Boolean ?: (boolVal as? String)?.toBoolean() ?: false
+            if (empId.isNotBlank() && isLocked) {
+                result[empId] = true
             }
         }
         return result
