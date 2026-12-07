@@ -262,7 +262,7 @@ object PublicHolidayLeaveStore {
 
     // --- Public Holiday CRUD ---
 
-    private fun ensureDefaultPublicHolidays(context: Context, yearKey: String): Boolean {
+    private fun seedDefaultPublicHolidays(context: Context, yearKey: String): Boolean {
         val startYr = extractStartYear(yearKey)
         val defaultList = listOf(
             PublicHoliday("ph_default_${startYr}_01", yearKey, "Republic Day (प्रजासत्ताक दिन)", String.format(Locale.US, "26-01-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "26-01-%04d", startYr))),
@@ -279,38 +279,19 @@ object PublicHolidayLeaveStore {
         )
         val appContext = context.applicationContext
         val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)
-        val arr = root.optJSONArray(yearKey) ?: JSONArray()
-        val existingList = mutableListOf<PublicHoliday>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            existingList.add(PublicHoliday.fromJson(obj, yearKey))
-        }
-
-        val existingKeys = existingList.map { "${it.date}|${it.name.trim().lowercase(Locale.ROOT)}" }.toSet()
-        val missingDefaults = defaultList.filter { "${it.date}|${it.name.trim().lowercase(Locale.ROOT)}" !in existingKeys }
-
-        if (missingDefaults.isNotEmpty()) {
-            val combined = (existingList + missingDefaults).sortedWith(
-                compareBy<PublicHoliday> { sortableDateKey(it.date) }
-                    .thenBy { it.name.trim().lowercase(Locale.ROOT) }
-            )
-            val newArr = JSONArray()
-            combined.forEach { newArr.put(it.toJson()) }
-            root.put(yearKey, newArr)
-            writeJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR, root)
-            return true
-        }
-        return false
+        if (root.has(yearKey)) return false
+        val arr = JSONArray()
+        defaultList.forEach { arr.put(it.toJson()) }
+        root.put(yearKey, arr)
+        writeJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR, root)
+        return true
     }
 
     fun getPublicHolidays(context: Context, yearKey: String): List<PublicHoliday> {
         synchronized(lock) {
-            val seeded = ensureDefaultPublicHolidays(context, yearKey)
+            seedDefaultPublicHolidays(context, yearKey)
             val root = readJsonObject(context, KEY_HOLIDAYS_BY_YEAR)
             val arr = root.optJSONArray(yearKey) ?: return emptyList()
-            if (seeded) {
-                FirestoreSyncManager.pushHolidayLeaveYear(context, yearKey)
-            }
             val list = mutableListOf<PublicHoliday>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
