@@ -1042,14 +1042,14 @@ fun PublicHolidaySpecialLeaveSection(
                                             )
                                             if (entry.isAvailed) {
                                                 Text(
-                                                    text = "${entry.availedDate} • ${entry.availedDayEnglish} (${entry.availedDayMarathi})",
+                                                    text = "${entry.availedDate} • ${entry.availedDayMarathi}",
                                                     fontSize = 12.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = greenFg
                                                 )
                                             } else {
                                                 Text(
-                                                    text = "Not Availed • Tap to Select Date",
+                                                    text = "रजा घेतलेली नाही • तारीख निवडण्यासाठी टॅप करा",
                                                     fontSize = 11.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = orangeAccent
@@ -1437,7 +1437,7 @@ private fun SpecialLeaveSlotRow(
                     }
                     if (slot.isAvailed) {
                         Text(
-                            text = "${slot.availedDate} • ${slot.dayEnglish} (${slot.dayMarathi})",
+                            text = "${slot.availedDate} • ${slot.dayMarathi}",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = orangeAccent,
@@ -1446,7 +1446,7 @@ private fun SpecialLeaveSlotRow(
                         )
                     } else {
                         Text(
-                            text = "Available • Tap to select date",
+                            text = "उपलब्ध • तारीख निवडण्यासाठी टॅप करा",
                             fontSize = 11.sp,
                             color = greenFg,
                             fontWeight = FontWeight.Medium

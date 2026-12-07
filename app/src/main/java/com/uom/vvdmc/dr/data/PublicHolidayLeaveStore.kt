@@ -30,7 +30,7 @@ data class PublicHoliday(
 ) {
     fun resolvedEnglishDay(): String = PublicHolidayLeaveStore.getEnglishDayName(date).ifBlank { dayName }
     fun resolvedMarathiDay(): String = PublicHolidayLeaveStore.getMarathiDayName(date)
-    fun resolvedCombinedDay(): String = PublicHolidayLeaveStore.formatCombinedDayName(date).ifBlank { dayName }
+    fun resolvedCombinedDay(): String = PublicHolidayLeaveStore.getMarathiDayName(date).ifBlank { dayName }
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -49,7 +49,7 @@ data class PublicHoliday(
                 name = obj.optString("name", "").trim(),
                 date = date,
                 dayName = obj.optString("dayName", "").ifBlank {
-                    PublicHolidayLeaveStore.formatCombinedDayName(date)
+                    PublicHolidayLeaveStore.getMarathiDayName(date)
                 }
             )
         }
@@ -153,10 +153,7 @@ object PublicHolidayLeaveStore {
     }
 
     fun formatCombinedDayName(rawDate: String): String {
-        val eng = getEnglishDayName(rawDate)
-        val mar = getMarathiDayName(rawDate)
-        if (eng.isBlank() || mar.isBlank()) return ""
-        return "$eng ($mar)"
+        return getMarathiDayName(rawDate)
     }
 
     fun formatCalendarYearKey(year: Int): String = year.toString()
@@ -265,17 +262,17 @@ object PublicHolidayLeaveStore {
     private fun seedDefaultPublicHolidays(context: Context, yearKey: String): Boolean {
         val startYr = extractStartYear(yearKey)
         val defaultList = listOf(
-            PublicHoliday("ph_default_${startYr}_01", yearKey, "Republic Day (प्रजासत्ताक दिन)", String.format(Locale.US, "26-01-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "26-01-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_02", yearKey, "Chhatrapati Shivaji Maharaj Jayanti (शिवजयंती)", String.format(Locale.US, "19-02-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "19-02-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_03", yearKey, "Good Friday (गुड फ्रायडे)", String.format(Locale.US, "03-04-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "03-04-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_04", yearKey, "Dr. Babasaheb Ambedkar Jayanti (आंबेडकर जयंती)", String.format(Locale.US, "14-04-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "14-04-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_05", yearKey, "Maharashtra Din (महाराष्ट्र दिन)", String.format(Locale.US, "01-05-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "01-05-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_06", yearKey, "Bakri Eid (बकरी ईद)", String.format(Locale.US, "27-05-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "27-05-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_07", yearKey, "Independence Day (स्वातंत्र्य दिन)", String.format(Locale.US, "15-08-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "15-08-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_08", yearKey, "Ganesh Chaturthi (गणेश चतुर्थी)", String.format(Locale.US, "14-09-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "14-09-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_09", yearKey, "Mahatma Gandhi Jayanti (गांधी जयंती)", String.format(Locale.US, "02-10-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "02-10-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_10", yearKey, "Diwali Laxmi Pujan (दिवाळी लक्ष्मीपूजन)", String.format(Locale.US, "08-11-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "08-11-%04d", startYr))),
-            PublicHoliday("ph_default_${startYr}_11", yearKey, "Christmas (नाताळ)", String.format(Locale.US, "25-12-%04d", startYr), formatCombinedDayName(String.format(Locale.US, "25-12-%04d", startYr)))
+            PublicHoliday("ph_default_${startYr}_01", yearKey, "प्रजासत्ताक दिन", String.format(Locale.US, "26-01-%04d", startYr), getMarathiDayName(String.format(Locale.US, "26-01-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_02", yearKey, "छत्रपती शिवाजी महाराज जयंती", String.format(Locale.US, "19-02-%04d", startYr), getMarathiDayName(String.format(Locale.US, "19-02-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_03", yearKey, "गुड फ्रायडे", String.format(Locale.US, "03-04-%04d", startYr), getMarathiDayName(String.format(Locale.US, "03-04-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_04", yearKey, "डॉ. बाबासाहेब आंबेडकर जयंती", String.format(Locale.US, "14-04-%04d", startYr), getMarathiDayName(String.format(Locale.US, "14-04-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_05", yearKey, "महाराष्ट्र दिन", String.format(Locale.US, "01-05-%04d", startYr), getMarathiDayName(String.format(Locale.US, "01-05-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_06", yearKey, "बकरी ईद", String.format(Locale.US, "27-05-%04d", startYr), getMarathiDayName(String.format(Locale.US, "27-05-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_07", yearKey, "स्वातंत्र्य दिन", String.format(Locale.US, "15-08-%04d", startYr), getMarathiDayName(String.format(Locale.US, "15-08-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_08", yearKey, "श्री गणेश चतुर्थी", String.format(Locale.US, "14-09-%04d", startYr), getMarathiDayName(String.format(Locale.US, "14-09-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_09", yearKey, "महात्मा गांधी जयंती", String.format(Locale.US, "02-10-%04d", startYr), getMarathiDayName(String.format(Locale.US, "02-10-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_10", yearKey, "दिवाळी (लक्ष्मीपूजन)", String.format(Locale.US, "08-11-%04d", startYr), getMarathiDayName(String.format(Locale.US, "08-11-%04d", startYr))),
+            PublicHoliday("ph_default_${startYr}_11", yearKey, "नाताळ", String.format(Locale.US, "25-12-%04d", startYr), getMarathiDayName(String.format(Locale.US, "25-12-%04d", startYr)))
         )
         val appContext = context.applicationContext
         val root = readJsonObject(appContext, KEY_HOLIDAYS_BY_YEAR)

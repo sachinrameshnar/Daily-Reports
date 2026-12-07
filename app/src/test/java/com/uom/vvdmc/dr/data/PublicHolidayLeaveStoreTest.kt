@@ -21,7 +21,7 @@ class PublicHolidayLeaveStoreTest {
         // 26-01-2026 is Monday, 15-08-2026 is Saturday
         assertEquals("Monday", PublicHolidayLeaveStore.getEnglishDayName("26-01-2026"))
         assertEquals("सोमवार", PublicHolidayLeaveStore.getMarathiDayName("26-01-2026"))
-        assertEquals("Monday (सोमवार)", PublicHolidayLeaveStore.formatCombinedDayName("26-01-2026"))
+        assertEquals("सोमवार", PublicHolidayLeaveStore.formatCombinedDayName("26-01-2026"))
 
         assertEquals("Saturday", PublicHolidayLeaveStore.getEnglishDayName("15-08-2026"))
         assertEquals("शनिवार", PublicHolidayLeaveStore.getMarathiDayName("15-08-2026"))
