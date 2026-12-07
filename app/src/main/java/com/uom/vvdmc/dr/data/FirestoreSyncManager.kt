@@ -2719,16 +2719,25 @@ object FirestoreSyncManager {
             onComplete()
             return
         }
+
+        // SAFETY GUARD: If local database is empty (e.g. app data was cleared),
+        // NEVER push empty local state to cloud! Restore from cloud instead.
+        val reports = ReportRepository(appContext).getAllReports()
+        val staffRepo = StaffRepository(appContext)
+        val members = staffRepo.getStaffMembers()
+        if (reports.isEmpty() && members.isEmpty()) {
+            Log.i(TAG, "Local database is empty (e.g. app storage cleared). Skipping pushAllLocalDataToCloud to protect cloud data.")
+            onComplete()
+            return
+        }
+
         ensureAuth {
             val firestore = db()
 
             // Reports
-            val reports = ReportRepository(appContext).getAllReports()
             reports.forEach { pushReport(it) }
 
             // Staff
-            val staffRepo = StaffRepository(appContext)
-            val members = staffRepo.getStaffMembers()
             members.forEach { pushStaffMember(it) }
 
             // Schedules
