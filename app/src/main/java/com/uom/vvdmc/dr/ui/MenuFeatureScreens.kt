@@ -4,6 +4,7 @@ package com.uom.vvdmc.dr.ui
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.core.content.edit
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -33,9 +34,11 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import android.content.Context
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
@@ -169,6 +172,102 @@ fun AdminSettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Staff Changes Google Drive Link Card
+            var staffChangesUrlInput by rememberSaveable {
+                mutableStateOf(
+                    context.getSharedPreferences("pdf_bills_prefs", Context.MODE_PRIVATE)
+                        .getString("staff_changes_drive_url", "https://drive.google.com/drive/folders/1EtA5_CenLxOEW_3LRyVEld95y2_2_3En?usp=drive_link") ?: ""
+                )
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FolderShared,
+                            contentDescription = null,
+                            tint = accentBlue
+                        )
+                        Text(
+                            text = "Staff Changes Drive Link",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                    OutlinedTextField(
+                        value = staffChangesUrlInput,
+                        onValueChange = { staffChangesUrlInput = it },
+                        label = { Text("Staff Changes Google Drive Link") },
+                        supportingText = { Text("वर्षनिहाय (२०२६, २०२७ इ.) कर्मचारी बदलीसंदर्भातील Google Drive लिंक येथे टाका") },
+                        singleLine = false,
+                        maxLines = 3,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.FolderShared,
+                                contentDescription = null,
+                                tint = accentBlue
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = accentBlue,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Button(
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            val cleanUrl = staffChangesUrlInput.trim()
+                            if (cleanUrl.isNotBlank()) {
+                                context.getSharedPreferences("pdf_bills_prefs", Context.MODE_PRIVATE)
+                                    .edit().putString("staff_changes_drive_url", cleanUrl).apply()
+                                FirestoreSyncManager.pushStaffChangesDriveUrl(cleanUrl)
+                                Toast.makeText(context, "Staff Changes Drive Link Saved ✓", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = buttonBg,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Save,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Save Drive Link",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
             // Allowance Rate Settings Card
             Card(
                 modifier = Modifier.fillMaxWidth(),

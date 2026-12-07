@@ -1348,6 +1348,7 @@ object FirestoreSyncManager {
                     val otRate = doc.getString("otRate")
                     val foodRate = doc.getString("foodRate")
                     val dateRateOverrides = doc.getString("dateRateOverrides")
+                    val staffChangesDriveUrl = doc.getString("staffChangesDriveUrl")
                     billsPrefs.edit {
                         if (!otRate.isNullOrBlank() && billsPrefs.getString("ot_rate", null) != otRate) {
                             putString("ot_rate", otRate)
@@ -1355,6 +1356,10 @@ object FirestoreSyncManager {
                         }
                         if (!foodRate.isNullOrBlank() && billsPrefs.getString("food_rate", null) != foodRate) {
                             putString("food_rate", foodRate)
+                            changed = true
+                        }
+                        if (!staffChangesDriveUrl.isNullOrBlank() && billsPrefs.getString("staff_changes_drive_url", null) != staffChangesDriveUrl) {
+                            putString("staff_changes_drive_url", staffChangesDriveUrl)
                             changed = true
                         }
                     }
@@ -2226,6 +2231,33 @@ object FirestoreSyncManager {
                         refreshSyncStatus(appCtx, lastError = e.localizedMessage)
                     }
             }
+        }
+    }
+
+    fun pushStaffChangesDriveUrl(url: String, onCloudResult: ((Boolean) -> Unit)? = null) {
+        if (!isAdminSession()) {
+            onCloudResult?.invoke(false)
+            return
+        }
+        ensureAuth(
+            onFailure = { onCloudResult?.invoke(false) }
+        ) {
+            val nowMs = System.currentTimeMillis()
+            val data = mapOf(
+                "staffChangesDriveUrl" to url.trim(),
+                "updatedAt" to nowMs
+            )
+            db().collection(COL_APP_CONFIG).document(DOC_SETTINGS)
+                .set(data, SetOptions.merge())
+                .addOnSuccessListener {
+                    trackDocumentWrite(COL_APP_CONFIG, DOC_SETTINGS, data)
+                    appCtx?.let { ctx -> refreshSyncStatus(ctx, markSyncedNow = true) }
+                    onCloudResult?.invoke(true)
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Failed to push staffChangesDriveUrl", e)
+                    onCloudResult?.invoke(false)
+                }
         }
     }
 
