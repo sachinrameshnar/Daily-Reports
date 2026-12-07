@@ -1,5 +1,9 @@
 package com.uom.vvdmc.dr.ui
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,17 +32,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.core.content.edit
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Schedule
@@ -96,6 +104,10 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
 private const val ALL_EMPLOYEES_OPTION = "All Employees"
+private const val PREFS_DRIVE_CONFIG = "pdf_bills_prefs"
+private const val KEY_STAFF_CHANGES_DRIVE_URL = "staff_changes_drive_url"
+private const val DEFAULT_STAFF_CHANGES_URL =
+    "https://drive.google.com/drive/folders/1EtA5_CenLxOEW_3LRyVEld95y2_2_3En?usp=drive_link"
 
 private enum class PdfBillSection(
     val title: String,
@@ -105,7 +117,31 @@ private enum class PdfBillSection(
     OT_ALLOWANCE("OT Allowance", Icons.Outlined.Schedule),
     FOOD_ALLOWANCE("Food Allowance", Icons.Default.Restaurant),
     HOLIDAY_SPECIAL_LEAVE("Holiday & Leave", Icons.Default.EventAvailable),
-    YEARLY_ALLOWANCE("Yearly Paid", Icons.AutoMirrored.Outlined.ReceiptLong)
+    YEARLY_ALLOWANCE("Yearly Paid", Icons.AutoMirrored.Outlined.ReceiptLong),
+    STAFF_CHANGES("Staff Changes", Icons.Default.FolderShared)
+}
+
+private data class MonthlyPdfCardData(
+    val title: String,
+    val subtitle: String,
+    val badge: String
+)
+
+private fun getStaffChangesFolderUrl(context: Context): String {
+    val prefs = context.getSharedPreferences(PREFS_DRIVE_CONFIG, Context.MODE_PRIVATE)
+    return prefs.getString(KEY_STAFF_CHANGES_DRIVE_URL, DEFAULT_STAFF_CHANGES_URL) ?: DEFAULT_STAFF_CHANGES_URL
+}
+
+private fun openGoogleDriveFolder(context: Context, url: String) {
+    AppHaptics.trigger(context)
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        Toast.makeText(context, "Google Drive Browser उघडता आले नाही.", Toast.LENGTH_SHORT).show()
+    }
 }
 
 private data class MonthlyPdfGroup(
@@ -134,7 +170,8 @@ fun PdfBillsScreen(
             PdfBillSection.OT_ALLOWANCE,
             PdfBillSection.FOOD_ALLOWANCE,
             PdfBillSection.HOLIDAY_SPECIAL_LEAVE,
-            PdfBillSection.YEARLY_ALLOWANCE
+            PdfBillSection.YEARLY_ALLOWANCE,
+            PdfBillSection.STAFF_CHANGES
         )
     }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleSections.size })
@@ -156,6 +193,21 @@ fun PdfBillsScreen(
     val staffSyncVersion by FirestoreSyncManager.staffSyncVersion.collectAsState()
     val photosSyncVersion by FirestoreSyncManager.photosSyncVersion.collectAsState()
     val holidayLeaveSyncVersion by FirestoreSyncManager.holidayLeaveSyncVersion.collectAsState()
+    val staffChangesFolderUrl = remember(context) { getStaffChangesFolderUrl(context) }
+    val staffChangesDrivePdfs = remember {
+        listOf(
+            MonthlyPdfCardData(
+                title = "Staff Duty Changes & Postings Notice 2026",
+                subtitle = "Staff Changes Google Drive Document · PDF",
+                badge = "Google Drive PDF"
+            ),
+            MonthlyPdfCardData(
+                title = "Security Guards Postings & Order 2026",
+                subtitle = "Staff Changes Google Drive Document · PDF",
+                badge = "Google Drive PDF"
+            )
+        )
+    }
     val activeStaffList = remember(reports, staffSyncVersion) { staffRepository.getStaffList() }
     val allStaffMembers = remember(reports, staffSyncVersion) { staffRepository.getStaffMembers() }
     var empPhotosById by remember { mutableStateOf<Map<String, ImageBitmap?>>(emptyMap()) }
@@ -604,6 +656,111 @@ fun PdfBillsScreen(
                                         foodRate = foodRate,
                                         employeeNameFilter = normalizedLockedEmployee
                                     )
+                                }
+                            )
+                        }
+                    } else if (section == PdfBillSection.STAFF_CHANGES) {
+                        item(key = "staff_changes_header_card") {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, cardBorderColor),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isDark) Color(0xFF0D47A1) else Color(0xFFE3F2FD)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.FolderShared,
+                                                contentDescription = null,
+                                                tint = selectorAccentBlue,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "Staff Changes (कर्मचारी बदल दस्तऐवज)",
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                text = "Google Drive Folder • PDF Documents List",
+                                                fontSize = 11.5.sp,
+                                                color = labelMuted
+                                            )
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = cardBorderColor.copy(alpha = 0.6f))
+
+                                    Button(
+                                        onClick = {
+                                            openGoogleDriveFolder(context, staffChangesFolderUrl)
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = selectorAccentBlue,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Open Staff Changes Drive Folder 🌐",
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        items(staffChangesDrivePdfs, key = { "drive_pdf_${it.title}" }) { drivePdf ->
+                            MonthlyPdfBillCard(
+                                monthTitle = "Staff Changes PDF",
+                                summaryBadge = drivePdf.badge,
+                                cardTitle = drivePdf.title,
+                                cardSubtitle = drivePdf.subtitle,
+                                leadingIcon = Icons.Default.FolderShared,
+                                leadingTint = if (isDark) Color(0xFF64B5F6) else Color(0xFF1565C0),
+                                onViewPdf = {
+                                    openGoogleDriveFolder(context, staffChangesFolderUrl)
+                                },
+                                onSharePdf = {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, drivePdf.title)
+                                        putExtra(Intent.EXTRA_TEXT, "${drivePdf.title}\nGoogle Drive Folder Link:\n$staffChangesFolderUrl")
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Staff Changes PDF Link"))
+                                },
+                                onDownloadPdf = {
+                                    openGoogleDriveFolder(context, staffChangesFolderUrl)
                                 }
                             )
                         }
