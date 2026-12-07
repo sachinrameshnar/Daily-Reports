@@ -1013,29 +1013,12 @@ fun PublicHolidaySpecialLeaveSection(
                                                 fontWeight = FontWeight.Medium
                                             )
                                             val isPhSynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = if (isPhSynced) greenBg else orangeSoftBg
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (isPhSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
-                                                        contentDescription = null,
-                                                        tint = if (isPhSynced) greenFg else orangeAccent,
-                                                        modifier = Modifier.size(10.dp)
-                                                    )
-                                                    Text(
-                                                        text = if (isPhSynced) "Cloud Synced ✓" else "Pending",
-                                                        fontSize = 9.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = if (isPhSynced) greenFg else orangeAccent
-                                                    )
-                                                }
-                                            }
+                                            Icon(
+                                                imageVector = if (isPhSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
+                                                contentDescription = if (isPhSynced) "Cloud Synced" else "Pending Sync",
+                                                tint = if (isPhSynced) greenFg else orangeAccent,
+                                                modifier = Modifier.size(15.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -1527,29 +1510,12 @@ private fun SpecialLeaveSlotRow(
                         )
                         val syncStatus by FirestoreSyncManager.syncStatus.collectAsState()
                         val isSpSynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (isSpSynced) greenBg else orangeSoftBg
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isSpSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
-                                    contentDescription = null,
-                                    tint = if (isSpSynced) greenFg else orangeAccent,
-                                    modifier = Modifier.size(10.dp)
-                                )
-                                Text(
-                                    text = if (isSpSynced) "Cloud Synced ✓" else "Pending",
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSpSynced) greenFg else orangeAccent
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = if (isSpSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
+                            contentDescription = if (isSpSynced) "Cloud Synced" else "Pending Sync",
+                            tint = if (isSpSynced) greenFg else orangeAccent,
+                            modifier = Modifier.size(15.dp)
+                        )
                     }
                     if (slot.isAvailed) {
                         Text(
