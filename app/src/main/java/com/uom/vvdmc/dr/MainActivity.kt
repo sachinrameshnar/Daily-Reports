@@ -25,6 +25,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import com.uom.vvdmc.dr.ui.theme.isAppDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -1760,35 +1761,41 @@ private fun AdminDrawerCategory(
     onToggle: () -> Unit,
     content: @Composable () -> Unit,
 ) {
+    val isDark = isAppDarkTheme()
     val arrowRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         label = "drawer_category_arrow"
     )
+
+    val headerBrandColor = if (isDark) Color(0xFFFFB74D) else Color(0xFF1B365D)
+    val headerTint = if (hasActiveChild) accentColor else headerBrandColor
+
     val headerBg = when {
-        hasActiveChild && !expanded -> accentColor.copy(alpha = 0.12f)
-        expanded -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        else -> Color.Transparent
-    }
-    val headerTint = if (hasActiveChild || expanded) {
-        accentColor
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+        hasActiveChild -> accentColor.copy(alpha = 0.14f)
+        expanded -> if (isDark) Color(0xFF1B3047) else Color(0xFFEBF3FC)
+        else -> if (isDark) Color(0xFF142436) else Color(0xFFF1F5FB)
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 3.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .padding(horizontal = 10.dp, vertical = 3.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .clickable(onClick = onToggle),
-            shape = RoundedCornerShape(14.dp),
-            color = headerBg
+            shape = RoundedCornerShape(12.dp),
+            color = headerBg,
+            border = BorderStroke(
+                1.dp,
+                if (hasActiveChild) accentColor.copy(alpha = 0.4f)
+                else if (expanded) headerBrandColor.copy(alpha = 0.3f)
+                else headerBrandColor.copy(alpha = 0.18f)
+            )
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -1797,12 +1804,12 @@ private fun AdminDrawerCategory(
                     tint = headerTint,
                     modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = title,
                     fontSize = 14.sp,
-                    fontWeight = if (hasActiveChild || expanded) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (hasActiveChild) accentColor else MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = headerTint,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
