@@ -137,11 +137,12 @@ import com.uom.vvdmc.dr.ui.loadEmployeePhotoBitmap
 import com.uom.vvdmc.dr.ui.theme.DailyReportsTheme
 import com.uom.vvdmc.dr.update.AppUpdateManager
 import com.uom.vvdmc.dr.update.UpdateCheckResult
+import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var foregroundCheckVersion by mutableIntStateOf(0)
     private var pendingOpenAllowanceFromNotification by mutableStateOf(false)
 

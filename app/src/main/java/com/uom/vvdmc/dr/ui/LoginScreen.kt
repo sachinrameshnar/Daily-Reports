@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
@@ -49,8 +50,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.fragment.app.FragmentActivity
+import com.uom.vvdmc.dr.data.EmployeeNameMapper
+import com.uom.vvdmc.dr.security.BiometricAuthHelper
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -127,6 +132,51 @@ fun LoginScreen(
     var employeePinVisible by remember { mutableStateOf(false) }
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val isBiometricAvailable = remember(context) { BiometricAuthHelper.isBiometricHardwareAvailable(context) }
+    val isAdminBiometricEnabled = remember(context, settingsSyncVersion) {
+        BiometricAuthHelper.isAdminBiometricEnabled(context)
+    }
+
+    val matchedEmployee = remember(allMembers, employeeUsernameInput) {
+        allMembers.find {
+            it.employeeNo.isNotBlank() && it.employeeNo.trim().equals(employeeUsernameInput.trim(), ignoreCase = true)
+        }
+    }
+    val isEmployeeBiometricEnabled = remember(context, matchedEmployee) {
+        matchedEmployee?.let { BiometricAuthHelper.isEmployeeBiometricEnabled(context, it.id) } ?: false
+    }
+
+    fun triggerBiometricLogin(forAdmin: Boolean) {
+        val activity = context as? FragmentActivity ?: return
+        AppHaptics.trigger(context)
+        val title = if (forAdmin) "Admin Biometric Unlock 🔓" else "Employee Biometric Unlock 🔓"
+        val subtitle = if (forAdmin) "ॲडमिन प्रवेशासाठी फिंगरप्रिंट स्कॅन करा" else "${EmployeeNameMapper.toEnglishDisplayName(matchedEmployee?.fullName.orEmpty())} - फिंगरप्रिंट स्कॅन करा"
+        BiometricAuthHelper.promptBiometricAuth(
+            activity = activity,
+            title = title,
+            subtitle = subtitle,
+            onSuccess = {
+                errorMessage = null
+                if (forAdmin) {
+                    onAdminLoginSuccess()
+                } else if (matchedEmployee != null) {
+                    onEmployeeLoginSuccess(matchedEmployee)
+                } else if (allMembers.isNotEmpty()) {
+                    onEmployeeLoginSuccess(allMembers.first())
+                }
+            },
+            onError = { err ->
+                errorMessage = err
+            }
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        if (isAdminBiometricEnabled && effectiveAllowAdmin) {
+            triggerBiometricLogin(forAdmin = true)
+        }
+    }
 
     val isDark = isAppDarkTheme()
     val pageBg = if (isDark) MaterialTheme.colorScheme.background else Color(0xFFF3F6FA)
@@ -361,6 +411,8 @@ fun LoginScreen(
                             errorMessage = if (pagerState.currentPage == 0) errorMessage else null,
                             accentBlue = accentBlue,
                             primaryBtnBg = primaryBtnBg,
+                            isBiometricEnabled = isAdminBiometricEnabled,
+                            onBiometricClick = { triggerBiometricLogin(forAdmin = true) },
                             onSubmit = {
                                 AppHaptics.trigger(context)
                                 submitAdminLogin()
@@ -386,6 +438,8 @@ fun LoginScreen(
                             errorMessage = if (pagerState.currentPage == 1) errorMessage else null,
                             accentBlue = accentBlue,
                             primaryBtnBg = primaryBtnBg,
+                            isBiometricEnabled = isEmployeeBiometricEnabled,
+                            onBiometricClick = { triggerBiometricLogin(forAdmin = false) },
                             onSubmit = {
                                 AppHaptics.trigger(context)
                                 submitEmployeeLogin()
@@ -420,6 +474,8 @@ fun LoginScreen(
                     errorMessage = errorMessage,
                     accentBlue = accentBlue,
                     primaryBtnBg = primaryBtnBg,
+                    isBiometricEnabled = isEmployeeBiometricEnabled,
+                    onBiometricClick = { triggerBiometricLogin(forAdmin = false) },
                     onSubmit = {
                         AppHaptics.trigger(context)
                         submitEmployeeLogin()
@@ -441,6 +497,8 @@ private fun AdminLoginCard(
     errorMessage: String?,
     accentBlue: Color,
     primaryBtnBg: Color,
+    isBiometricEnabled: Boolean = false,
+    onBiometricClick: (() -> Unit)? = null,
     onSubmit: () -> Unit
 ) {
     Card(
@@ -559,6 +617,31 @@ private fun AdminLoginCard(
                     fontWeight = FontWeight.Bold
                 )
             }
+
+            if (isBiometricEnabled && onBiometricClick != null) {
+                OutlinedButton(
+                    onClick = onBiometricClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.5.dp, accentBlue)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Fingerprint,
+                        contentDescription = null,
+                        tint = accentBlue,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Fingerprint / Face Unlock 🔓",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentBlue
+                    )
+                }
+            }
         }
     }
 }
@@ -574,6 +657,8 @@ private fun EmployeeLoginCard(
     errorMessage: String?,
     accentBlue: Color,
     primaryBtnBg: Color,
+    isBiometricEnabled: Boolean = false,
+    onBiometricClick: (() -> Unit)? = null,
     onSubmit: () -> Unit
 ) {
     Card(
@@ -694,6 +779,31 @@ private fun EmployeeLoginCard(
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold
                 )
+            }
+
+            if (isBiometricEnabled && onBiometricClick != null) {
+                OutlinedButton(
+                    onClick = onBiometricClick,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.5.dp, accentBlue)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Fingerprint,
+                        contentDescription = null,
+                        tint = accentBlue,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Fingerprint / Face Unlock 🔓",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accentBlue
+                    )
+                }
             }
         }
     }

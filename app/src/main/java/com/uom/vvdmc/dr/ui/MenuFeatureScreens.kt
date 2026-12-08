@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,8 +39,12 @@ import android.content.Context
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CurrencyRupee
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material3.Switch
+import androidx.fragment.app.FragmentActivity
+import com.uom.vvdmc.dr.security.BiometricAuthHelper
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Restore
@@ -172,6 +177,100 @@ fun AdminSettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            // Admin Biometric Unlock Card
+            val isBiometricSupported = remember(context) { BiometricAuthHelper.isBiometricHardwareAvailable(context) }
+            var adminBiometricEnabled by remember {
+                mutableStateOf(BiometricAuthHelper.isAdminBiometricEnabled(context))
+            }
+
+            if (isBiometricSupported) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDark) Color(0xFF1B3047) else Color(0xFFEBF3FC)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Fingerprint,
+                                        contentDescription = null,
+                                        tint = accentBlue,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Biometric Unlock 🔓",
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "ॲडमिन प्रवेशासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Switch(
+                                checked = adminBiometricEnabled,
+                                onCheckedChange = { isChecked ->
+                                    AppHaptics.trigger(context)
+                                    if (isChecked) {
+                                        val activity = context as? FragmentActivity
+                                        if (activity != null) {
+                                            BiometricAuthHelper.promptBiometricAuth(
+                                                activity = activity,
+                                                title = "Enable Admin Biometric Unlock",
+                                                subtitle = "कृपया ॲडमिन प्रवेशासाठी फिंगरप्रिंट स्कॅन करा",
+                                                onSuccess = {
+                                                    BiometricAuthHelper.setAdminBiometricEnabled(context, true)
+                                                    adminBiometricEnabled = true
+                                                    Toast.makeText(context, "Admin Biometric Unlock Enabled ✓", Toast.LENGTH_SHORT).show()
+                                                },
+                                                onError = { err ->
+                                                    Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                                }
+                                            )
+                                        } else {
+                                            BiometricAuthHelper.setAdminBiometricEnabled(context, true)
+                                            adminBiometricEnabled = true
+                                        }
+                                    } else {
+                                        BiometricAuthHelper.setAdminBiometricEnabled(context, false)
+                                        adminBiometricEnabled = false
+                                        Toast.makeText(context, "Admin Biometric Disabled", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
             // Staff Changes Google Drive Link Card
             var staffChangesUrlInput by rememberSaveable {
                 mutableStateOf(
