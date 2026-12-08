@@ -379,11 +379,19 @@ fun DailyReportsApp(
         loginRole = effectiveLoginRole
     }
 
-    var isAppUnlockedByBiometric by remember { mutableStateOf(true) }
-    var shouldPromptAppLockBiometric by remember { mutableStateOf(false) }
+    val isBiometricEnabledForSession = remember(effectiveLoginRole, context) {
+        BiometricAuthHelper.isCurrentSessionBiometricEnabled(context)
+    }
+
+    var isAppUnlockedByBiometric by remember(effectiveLoginRole) {
+        mutableStateOf(!isBiometricEnabledForSession)
+    }
+    var shouldPromptAppLockBiometric by remember(effectiveLoginRole) {
+        mutableStateOf(isBiometricEnabledForSession)
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, effectiveLoginRole) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 if (BiometricAuthHelper.isCurrentSessionBiometricEnabled(context)) {
