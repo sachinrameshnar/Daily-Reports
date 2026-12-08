@@ -47,7 +47,11 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Switch
+import androidx.fragment.app.FragmentActivity
+import com.uom.vvdmc.dr.security.BiometricAuthHelper
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
@@ -524,6 +528,75 @@ fun EmployeeProfileScreen(
                                     onToggleDarkMode(it)
                                 }
                             )
+                        }
+
+                        // Row 1: Biometric Unlock Toggle
+                        val isBiometricSupported = remember(context) { BiometricAuthHelper.isBiometricHardwareAvailable(context) }
+                        var empBiometricEnabled by remember(employee.id) {
+                            mutableStateOf(BiometricAuthHelper.isEmployeeBiometricEnabled(context, employee.id))
+                        }
+
+                        if (isBiometricSupported) {
+                            HorizontalDivider(color = cardBorder.copy(alpha = 0.5f))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Fingerprint,
+                                    contentDescription = null,
+                                    tint = accentBlue,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Biometric Unlock 🔓",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "प्रवेशासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                                        fontSize = 12.5.sp,
+                                        color = labelMuted
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = empBiometricEnabled,
+                                    onCheckedChange = { isChecked ->
+                                        AppHaptics.trigger(context)
+                                        val activity = context as? FragmentActivity
+                                        if (isChecked) {
+                                            if (activity != null) {
+                                                BiometricAuthHelper.promptBiometricAuth(
+                                                    activity = activity,
+                                                    title = "Enable Biometric Unlock",
+                                                    subtitle = "कृपया फिंगरप्रिंट / फेस लॉक तपासा",
+                                                    onSuccess = {
+                                                        BiometricAuthHelper.setEmployeeBiometricEnabled(context, employee.id, true)
+                                                        empBiometricEnabled = true
+                                                        Toast.makeText(context, "Employee Biometric Unlock Enabled ✓", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    onError = { err ->
+                                                        Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
+                                                    }
+                                                )
+                                            } else {
+                                                BiometricAuthHelper.setEmployeeBiometricEnabled(context, employee.id, true)
+                                                empBiometricEnabled = true
+                                            }
+                                        } else {
+                                            BiometricAuthHelper.setEmployeeBiometricEnabled(context, employee.id, false)
+                                            empBiometricEnabled = false
+                                            Toast.makeText(context, "Biometric Unlock Disabled", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                            }
                         }
 
                         // Row 1b: Haptic Feedback Intensity
