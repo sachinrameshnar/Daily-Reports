@@ -412,7 +412,7 @@ fun DailyReportsApp(
             BiometricAuthHelper.promptBiometricAuth(
                 activity = fragActivity,
                 title = "Daily Reports Locked 🔒",
-                subtitle = "ॲप उघडण्यासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                subtitle = "Use fingerprint sensor to unlock app",
                 onSuccess = {
                     isAppUnlockedByBiometric = true
                     shouldPromptAppLockBiometric = false
@@ -475,7 +475,7 @@ fun DailyReportsApp(
                     )
 
                     Text(
-                        text = "ॲप उघडण्यासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                        text = "Use fingerprint sensor to unlock app",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

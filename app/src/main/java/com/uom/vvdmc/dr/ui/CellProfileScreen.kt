@@ -351,7 +351,7 @@ fun CellProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "प्रवेशासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                                    text = "Use fingerprint sensor to unlock app",
                                     fontSize = 12.5.sp,
                                     color = labelMuted
                                 )
@@ -367,7 +367,7 @@ fun CellProfileScreen(
                                             BiometricAuthHelper.promptBiometricAuth(
                                                 activity = activity,
                                                 title = "Enable Biometric Unlock",
-                                                subtitle = "कृपया फिंगरप्रिंट / फेस लॉक तपासा",
+                                                subtitle = "Scan fingerprint sensor to verify",
                                                 onSuccess = {
                                                     if (isEmpSession) {
                                                         BiometricAuthHelper.setEmployeeBiometricEnabled(context, currentEmpId, true)

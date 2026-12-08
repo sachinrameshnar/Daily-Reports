@@ -75,7 +75,7 @@ object BiometricAuthHelper {
     fun promptBiometricAuth(
         activity: FragmentActivity,
         title: String = "Daily Reports Unlock 🔓",
-        subtitle: String = "प्रवेशासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+        subtitle: String = "Use fingerprint sensor to unlock app",
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {

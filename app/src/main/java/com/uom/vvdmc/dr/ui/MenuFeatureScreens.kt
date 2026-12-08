@@ -228,7 +228,7 @@ fun AdminSettingsScreen(
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "ॲडमिन प्रवेशासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                                        text = "Use fingerprint sensor for admin access",
                                         fontSize = 11.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -245,7 +245,7 @@ fun AdminSettingsScreen(
                                             BiometricAuthHelper.promptBiometricAuth(
                                                 activity = activity,
                                                 title = "Enable Admin Biometric Unlock",
-                                                subtitle = "कृपया ॲडमिन प्रवेशासाठी फिंगरप्रिंट स्कॅन करा",
+                                                subtitle = "Scan fingerprint sensor for admin access",
                                                 onSuccess = {
                                                     BiometricAuthHelper.setAdminBiometricEnabled(context, true)
                                                     adminBiometricEnabled = true

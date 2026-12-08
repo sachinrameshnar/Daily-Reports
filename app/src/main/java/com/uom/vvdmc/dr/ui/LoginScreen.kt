@@ -150,7 +150,7 @@ fun LoginScreen(
         val activity = context as? FragmentActivity ?: return
         AppHaptics.trigger(context)
         val title = if (forAdmin) "Admin Biometric Unlock 🔓" else "Employee Biometric Unlock 🔓"
-        val subtitle = if (forAdmin) "ॲडमिन प्रवेशासाठी फिंगरप्रिंट स्कॅन करा" else "${EmployeeNameMapper.toEnglishDisplayName(matchedEmployee?.fullName.orEmpty())} - फिंगरप्रिंट स्कॅन करा"
+        val subtitle = if (forAdmin) "Scan fingerprint sensor to unlock Admin portal" else "Scan fingerprint sensor for ${EmployeeNameMapper.toEnglishDisplayName(matchedEmployee?.fullName.orEmpty())}"
         BiometricAuthHelper.promptBiometricAuth(
             activity = activity,
             title = title,
