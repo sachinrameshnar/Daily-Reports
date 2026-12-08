@@ -133,7 +133,6 @@ fun LoginScreen(
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val isBiometricAvailable = remember(context) { BiometricAuthHelper.isBiometricHardwareAvailable(context) }
     val isAdminBiometricEnabled = remember(context, settingsSyncVersion) {
         BiometricAuthHelper.isAdminBiometricEnabled(context)
     }
