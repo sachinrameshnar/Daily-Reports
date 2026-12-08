@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
@@ -64,6 +65,9 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -81,6 +85,10 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.uom.vvdmc.dr.security.BiometricAuthHelper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -371,6 +379,126 @@ fun DailyReportsApp(
         loginRole = effectiveLoginRole
     }
 
+    var isAppUnlockedByBiometric by remember { mutableStateOf(true) }
+    var shouldPromptAppLockBiometric by remember { mutableStateOf(false) }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                if (BiometricAuthHelper.isCurrentSessionBiometricEnabled(context)) {
+                    isAppUnlockedByBiometric = false
+                    shouldPromptAppLockBiometric = true
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    val triggerAppLockBiometricPrompt: () -> Unit = {
+        val fragActivity = context as? FragmentActivity
+        if (fragActivity != null && BiometricAuthHelper.isCurrentSessionBiometricEnabled(context)) {
+            BiometricAuthHelper.promptBiometricAuth(
+                activity = fragActivity,
+                title = "Daily Reports Locked 🔒",
+                subtitle = "ॲप उघडण्यासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                onSuccess = {
+                    isAppUnlockedByBiometric = true
+                    shouldPromptAppLockBiometric = false
+                },
+                onError = {
+                    isAppUnlockedByBiometric = false
+                }
+            )
+        } else {
+            isAppUnlockedByBiometric = true
+            shouldPromptAppLockBiometric = false
+        }
+    }
+
+    LaunchedEffect(shouldPromptAppLockBiometric, effectiveLoginRole) {
+        if (shouldPromptAppLockBiometric && effectiveLoginRole != RoleAccessController.ROLE_NONE) {
+            triggerAppLockBiometricPrompt()
+        }
+    }
+
+    if (!isAppUnlockedByBiometric && effectiveLoginRole != RoleAccessController.ROLE_NONE) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(if (effectiveDarkTheme) Color(0xFF0B1929) else Color(0xFF0F2942)),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0288D1).copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = null,
+                            tint = Color(0xFF0288D1),
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "Daily Reports Locked 🔒",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    Text(
+                        text = "ॲप उघडण्यासाठी फिंगरप्रिंट / फेस लॉक वापरा",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Button(
+                        onClick = triggerAppLockBiometricPrompt,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0288D1))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Unlock App 🔓",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+        return@DailyReportsTheme
+    }
+
     if (effectiveLoginRole == RoleAccessController.ROLE_NONE) {
         FlavorScreenGateway.LoginHost(
             staffRepository = staffRepository,
@@ -649,11 +777,7 @@ fun DailyReportsApp(
     val performLogout: () -> Unit = {
         coroutineScope.launch {
             drawerState.close()
-            authPrefs.edit {
-                putString("session_role", RoleAccessController.ROLE_NONE)
-                remove("session_employee_id")
-                remove("session_login_at")
-            }
+            RoleAccessController.performLogout(context)
             FirestoreSyncManager.clearRoleSession(context)
             DailyReminderHelper.cancelDailyReminder(context)
             EmployeeAlertServiceController.stop(context)

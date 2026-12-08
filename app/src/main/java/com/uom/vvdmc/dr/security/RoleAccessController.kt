@@ -115,4 +115,14 @@ object RoleAccessController {
             }
         }
     }
+
+    fun performLogout(context: Context) {
+        val appContext = context.applicationContext
+        authPrefs(appContext).edit {
+            putString(KEY_SESSION_ROLE, ROLE_NONE)
+            remove(KEY_SESSION_EMPLOYEE_ID)
+            remove(KEY_SESSION_LOGIN_AT)
+        }
+        BiometricAuthHelper.clearAllBiometricOnLogout(appContext)
+    }
 }

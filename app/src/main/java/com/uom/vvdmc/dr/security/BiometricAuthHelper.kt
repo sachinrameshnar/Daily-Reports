@@ -51,11 +51,25 @@ object BiometricAuthHelper {
         }
     }
 
-    fun isAnyBiometricEnabled(context: Context): Boolean {
-        if (!isBiometricHardwareAvailable(context)) return false
+    fun clearAllBiometricOnLogout(context: Context) {
         val p = prefs(context)
-        if (p.getBoolean(KEY_ADMIN_BIOMETRIC_ENABLED, false)) return true
-        return p.all.keys.any { it.startsWith(KEY_EMP_BIOMETRIC_PREFIX) && p.getBoolean(it, false) }
+        p.edit {
+            remove(KEY_ADMIN_BIOMETRIC_ENABLED)
+            p.all.keys.filter { it.startsWith(KEY_EMP_BIOMETRIC_PREFIX) }.forEach { remove(it) }
+        }
+    }
+
+    fun isCurrentSessionBiometricEnabled(context: Context): Boolean {
+        val appContext = context.applicationContext
+        val role = RoleAccessController.getEffectiveSessionRole(appContext)
+        return when (role) {
+            RoleAccessController.ROLE_ADMIN -> isAdminBiometricEnabled(appContext)
+            RoleAccessController.ROLE_EMPLOYEE -> {
+                val empId = RoleAccessController.currentEmployeeId(appContext).orEmpty()
+                isEmployeeBiometricEnabled(appContext, empId)
+            }
+            else -> false
+        }
     }
 
     fun promptBiometricAuth(
