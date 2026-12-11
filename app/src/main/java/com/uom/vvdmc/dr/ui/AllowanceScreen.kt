@@ -631,9 +631,9 @@ fun AllowanceScreen(
                             heroPagerState.animateScrollToPage(targetPage)
                         }
                     },
-                    onCardClick = if (isYearlyPage) {
-                        {
-                            AppHaptics.trigger(context)
+                    onCardClick = {
+                        AppHaptics.trigger(context)
+                        if (isYearlyPage) {
                             PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
                                 context = context,
                                 reports = reports,
@@ -642,8 +642,16 @@ fun AllowanceScreen(
                                 foodRate = foodRate,
                                 employeeNameFilter = normalizedLockedEmployee
                             )
+                        } else {
+                            val targetMonthReports = monthReports.ifEmpty { reports }
+                            PdfGeneratorService.generateAndOpenOtAllowancePdf(
+                                context = context,
+                                reports = targetMonthReports,
+                                otRate = otRate,
+                                employeeName = normalizedLockedEmployee
+                            )
                         }
-                    } else null,
+                    },
                     heroGradient = heroGradient,
                     heroBorder = heroBorder,
                     accentBlue = accentBlue,
@@ -945,11 +953,15 @@ private fun EmployeeAllowanceBreakdownContent(
                 statusTextOverride = "${yearlyStats.otPaidMonths}/${yearlyStats.monthsCount} PAID",
                 onTogglePaid = {},
                 onCardClick = {
-                    if (yearReports.isNotEmpty()) {
-                        yearlyPdfDialogIsFood = false
-                    } else {
-                        Toast.makeText(context, "No reports available for the selected year", Toast.LENGTH_SHORT).show()
-                    }
+                    AppHaptics.trigger(context)
+                    PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                        context = context,
+                        reports = yearReports,
+                        year = selectedYear,
+                        otRate = otRate,
+                        foodRate = foodRate,
+                        employeeNameFilter = if (isReadOnly) employeeName else null
+                    )
                 }
             )
 
@@ -964,11 +976,15 @@ private fun EmployeeAllowanceBreakdownContent(
                 statusTextOverride = "${yearlyStats.foodPaidMonths}/${yearlyStats.monthsCount} PAID",
                 onTogglePaid = {},
                 onCardClick = {
-                    if (yearReports.isNotEmpty()) {
-                        yearlyPdfDialogIsFood = true
-                    } else {
-                        Toast.makeText(context, "No reports available for the selected year", Toast.LENGTH_SHORT).show()
-                    }
+                    AppHaptics.trigger(context)
+                    PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                        context = context,
+                        reports = yearReports,
+                        year = selectedYear,
+                        otRate = otRate,
+                        foodRate = foodRate,
+                        employeeNameFilter = if (isReadOnly) employeeName else null
+                    )
                 }
             )
         }

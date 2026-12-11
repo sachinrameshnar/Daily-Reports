@@ -960,7 +960,13 @@ private fun MonthlyPdfBillCard(
     val iconBoxBg = if (isDark) MaterialTheme.colorScheme.surface else Color.White
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .clickable {
+                AppHaptics.trigger(context)
+                onViewPdf()
+            },
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
