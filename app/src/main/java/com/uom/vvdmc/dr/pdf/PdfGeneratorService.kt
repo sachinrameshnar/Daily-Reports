@@ -2026,6 +2026,10 @@ object PdfGeneratorService {
         foodRate: Double,
         employeeNameFilter: String? = null
     ): File {
+        if (employeeNameFilter.isNullOrBlank()) {
+            return createConsolidatedYearlySummaryPdf(context, reports, year, otRate, foodRate)
+        }
+
         val pdfDocument = PdfDocument()
         val tiroFont = getTiroRegularFont(context)
         val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
@@ -2461,6 +2465,285 @@ object PdfGeneratorService {
         FileOutputStream(file).use { pdfDocument.writeTo(it) }
         pdfDocument.close()
         return file
+    }
+
+    private fun convertNumberToWords(amount: Long): String {
+        if (amount <= 0L) return "Rupees Zero Only"
+        val units = arrayOf("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+            "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen")
+        val tens = arrayOf("", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety")
+
+        fun convertBelowThousand(n: Int): String {
+            return when {
+                n < 20 -> units[n]
+                n < 100 -> tens[n / 10] + (if (n % 10 != 0) " " + units[n % 10] else "")
+                else -> units[n / 100] + " Hundred" + (if (n % 100 != 0) " " + convertBelowThousand(n % 100) else "")
+            }
+        }
+
+        var num = amount
+        val sb = StringBuilder()
+
+        if (num >= 1_00_00_000) {
+            val cr = num / 1_00_00_000
+            sb.append(convertBelowThousand(cr.toInt())).append(" Crore ")
+            num %= 1_00_00_000
+        }
+        if (num >= 1_00_000) {
+            val lakh = num / 1_00_000
+            sb.append(convertBelowThousand(lakh.toInt())).append(" Lakh ")
+            num %= 1_00_000
+        }
+        if (num >= 1000) {
+            val th = num / 1000
+            sb.append(convertBelowThousand(th.toInt())).append(" Thousand ")
+            num %= 1000
+        }
+        if (num > 0) {
+            sb.append(convertBelowThousand(num.toInt())).append(" ")
+        }
+
+        return "Rupees " + sb.toString().trim() + " Only"
+    }
+
+    private fun createConsolidatedYearlySummaryPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        year: Int,
+        otRate: Double,
+        foodRate: Double
+    ): File {
+        val pdfDocument = PdfDocument()
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val logoBitmap = getScaledLogoBitmap(context)
+
+        val staffRepo = StaffRepository(context)
+        val allStaffMembers = staffRepo.getStaffMembers()
+        val paidPrefs = context.getSharedPreferences(AllowancePaidStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val dateRateOverrides = AllowanceRateStore.getOverridesByDateMap(context)
+
+        val yearReports = reports.filter { report ->
+            normalizePdfDigits(report.date).split("-").getOrNull(2)?.toIntOrNull() == year
+        }
+
+        val targetEmployees = allStaffMembers
+            .filter { it.isActive }
+            .map { it.fullName }
+            .toMutableList()
+
+        yearReports.forEach { report ->
+            listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).forEach { raw ->
+                raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }.forEach { entry ->
+                    val base = extractBaseGuardName(entry)
+                    if (base.isNotBlank() && targetEmployees.none { EmployeeNameMapper.matchesSamePerson(it, base) }) {
+                        targetEmployees.add(base)
+                    }
+                }
+            }
+        }
+
+        val pageWidth = 842
+        val pageHeight = 595
+        val margin = 35f
+        val contentWidth = pageWidth - (margin * 2f)
+        val rightMargin = margin + contentWidth
+        val centerX = pageWidth / 2f
+
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            color = Color.BLACK
+            strokeWidth = 1.2f
+        }
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+            typeface = tiroFont
+        }
+
+        var y = 25f
+
+        if (logoBitmap != null) {
+            val logoHeight = 45f
+            val logoWidth = logoHeight * (logoBitmap.width.toFloat() / logoBitmap.height.toFloat())
+            val logoRect = RectF(margin, y, margin + logoWidth, y + logoHeight)
+            val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            canvas.drawBitmap(logoBitmap, null, logoRect, bitmapPaint)
+        }
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = tiroBoldFont
+        textPaint.color = Color.BLACK
+        textPaint.textSize = 17f
+        canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 15f, textPaint)
+        y += 22f
+
+        textPaint.textSize = 14f
+        canvas.drawText("CONSOLIDATED YEARLY SUMMARY — $year", centerX, y + 12f, textPaint)
+        y += 18f
+
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 10f
+        textPaint.color = Color.rgb(80, 80, 80)
+        canvas.drawText("Vigilance & Disaster Management Cell · Security Staff Allowance Summary", centerX, y + 10f, textPaint)
+        y += 25f
+
+        val wSr = 40f
+        val wName = 165f
+        val wDesig = 125f
+        val wAccount = 112f
+        val wDays = 55f
+        val wRate = 65f
+        val wPaid = 68f
+        val wPending = 68f
+        val wTotal = 74f
+
+        val xSr = margin
+        val xName = xSr + wSr
+        val xDesig = xName + wName
+        val xAccount = xDesig + wDesig
+        val xDays = xAccount + wAccount
+        val xRate = xDays + wDays
+        val xPaid = xRate + wRate
+        val xPending = xPaid + wPaid
+        val xTotal = xPending + wPending
+
+        val headerHeight = 26f
+        canvas.drawRect(margin, y, rightMargin, y + headerHeight, strokePaint)
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 10.5f
+        textPaint.color = Color.BLACK
+
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("Sr.", xSr + wSr / 2f, y + 17f, textPaint)
+        canvas.drawText("Employee Name", xName + wName / 2f, y + 17f, textPaint)
+        canvas.drawText("Designation", xDesig + wDesig / 2f, y + 17f, textPaint)
+        canvas.drawText("Account No.", xAccount + wAccount / 2f, y + 17f, textPaint)
+        canvas.drawText("Days", xDays + wDays / 2f, y + 17f, textPaint)
+        canvas.drawText("Rate", xRate + wRate / 2f, y + 17f, textPaint)
+        canvas.drawText("Paid (₹)", xPaid + wPaid / 2f, y + 17f, textPaint)
+        canvas.drawText("Pending", xPending + wPending / 2f, y + 17f, textPaint)
+        canvas.drawText("Total (₹)", xTotal + wTotal / 2f, y + 17f, textPaint)
+
+        y += headerHeight
+
+        var totalDaysSum = 0
+        var totalPaidSum = 0
+        var totalPendingSum = 0
+        var totalAmountSum = 0
+
+        targetEmployees.forEachIndexed { index, empRawName ->
+            val matchedMember = allStaffMembers.firstOrNull {
+                EmployeeNameMapper.matchesSamePerson(it.fullName, empRawName)
+            }
+            val displayName = EmployeeNameMapper.toEnglishDisplayName(matchedMember?.fullName ?: empRawName)
+            val desig = "Security Guard"
+            val accountNo = matchedMember?.mobile?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.employeeNo?.takeIf { it.isNotBlank() }
+                ?: "-"
+
+            var empDays = 0
+            var empPaid = 0
+            var empPending = 0
+
+            (1..12).forEach { monthNum ->
+                val monthKey = String.format(Locale.US, "%02d-%04d", monthNum, year)
+                val mReports = yearReports.filter { getMonthKey(normalizePdfDigits(it.date)) == monthKey }
+                var mOtDouble = 0.0
+                var mFoodDouble = 0.0
+                mReports.forEach { report ->
+                    val dayCount = listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).sumOf { raw ->
+                        raw.split("\n").map { it.trim() }.count { entry ->
+                            entry.isNotBlank() && EmployeeNameMapper.matchesRawEntry(entry, empRawName)
+                        }
+                    }
+                    if (dayCount > 0) {
+                        empDays += dayCount
+                        val dOt = AllowanceRateStore.resolveOtRate(report.date, empRawName, otRate, dateRateOverrides)
+                        val dFood = AllowanceRateStore.resolveFoodRate(report.date, empRawName, foodRate, dateRateOverrides)
+                        mOtDouble += dayCount * dOt
+                        mFoodDouble += dayCount * dFood
+                    }
+                }
+                val mOtAmt = mOtDouble.roundToInt()
+                val mFoodAmt = mFoodDouble.roundToInt()
+                val (isOtPaid, _) = AllowancePaidStore.readAllowancePaidState(paidPrefs, isFood = false, monthKey = monthKey, employeeName = empRawName)
+                val (isFoodPaid, _) = AllowancePaidStore.readAllowancePaidState(paidPrefs, isFood = true, monthKey = monthKey, employeeName = empRawName)
+
+                if (mOtAmt > 0) {
+                    if (isOtPaid) empPaid += mOtAmt else empPending += mOtAmt
+                }
+                if (mFoodAmt > 0) {
+                    if (isFoodPaid) empPaid += mFoodAmt else empPending += mFoodAmt
+                }
+            }
+
+            val empTotal = empPaid + empPending
+            totalDaysSum += empDays
+            totalPaidSum += empPaid
+            totalPendingSum += empPending
+            totalAmountSum += empTotal
+
+            val rowHeight = 24f
+            canvas.drawRect(margin, y, rightMargin, y + rowHeight, strokePaint)
+
+            textPaint.typeface = tiroFont
+            textPaint.textSize = 10f
+
+            canvas.drawText("${index + 1}", xSr + wSr / 2f, y + 16f, textPaint)
+
+            textPaint.textAlign = Paint.Align.LEFT
+            drawFittedLeftText(canvas, displayName, xName + 6f, y + 16f, wName - 12f, 10f, textPaint)
+            drawFittedLeftText(canvas, desig, xDesig + 6f, y + 16f, wDesig - 12f, 10f, textPaint)
+            drawFittedLeftText(canvas, accountNo, xAccount + 6f, y + 16f, wAccount - 12f, 10f, textPaint)
+
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("$empDays", xDays + wDays / 2f, y + 16f, textPaint)
+            canvas.drawText("${otRate.roundToInt()}", xRate + wRate / 2f, y + 16f, textPaint)
+            canvas.drawText("${formatInrNumber(empPaid)}", xPaid + wPaid / 2f, y + 16f, textPaint)
+            canvas.drawText("${formatInrNumber(empPending)}", xPending + wPending / 2f, y + 16f, textPaint)
+
+            textPaint.typeface = tiroBoldFont
+            canvas.drawText("${formatInrNumber(empTotal)}", xTotal + wTotal / 2f, y + 16f, textPaint)
+
+            y += rowHeight
+        }
+
+        val totalRowHeight = 28f
+        canvas.drawRect(margin, y, rightMargin, y + totalRowHeight, strokePaint)
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 11f
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("YEARLY TOTAL", xSr + (wSr + wName + wDesig + wAccount) / 2f, y + 18f, textPaint)
+        canvas.drawText("$totalDaysSum", xDays + wDays / 2f, y + 18f, textPaint)
+        canvas.drawText("${formatInrNumber(totalPaidSum)}", xPaid + wPaid / 2f, y + 18f, textPaint)
+        canvas.drawText("${formatInrNumber(totalPendingSum)}", xPending + wPending / 2f, y + 18f, textPaint)
+        canvas.drawText("₹ ${formatInrNumber(totalAmountSum)}", xTotal + wTotal / 2f, y + 18f, textPaint)
+
+        y += totalRowHeight + 20f
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = 11.5f
+        canvas.drawText("Total Yearly Amount in Words: ${convertNumberToWords(totalAmountSum.toLong())}", centerX, y, textPaint)
+
+        pdfDocument.finishPage(page)
+
+        val outputDir = File(context.cacheDir, "reports_pdf")
+        if (!outputDir.exists()) outputDir.mkdirs()
+        val outputFile = File(outputDir, "Consolidated_Yearly_Summary_${year}.pdf")
+        val outputStream = FileOutputStream(outputFile)
+        pdfDocument.writeTo(outputStream)
+        outputStream.close()
+        pdfDocument.close()
+
+        return outputFile
     }
 
     private fun buildEmployeeFileSuffix(employeeName: String?): String {
