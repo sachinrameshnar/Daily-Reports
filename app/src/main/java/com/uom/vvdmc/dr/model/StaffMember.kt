@@ -10,6 +10,9 @@ data class StaffMember(
     val fullName: String,
     val mobile: String = "",
     val joiningDate: String = "",
+    val bankName: String = "",
+    val bankAccountNo: String = "",
+    val ifscCode: String = "",
     val isActive: Boolean = true
 ) {
     fun toJson(): JSONObject {
@@ -19,6 +22,9 @@ data class StaffMember(
         obj.put("fullName", fullName)
         obj.put("mobile", mobile)
         obj.put("joiningDate", joiningDate)
+        obj.put("bankName", bankName)
+        obj.put("bankAccountNo", bankAccountNo)
+        obj.put("ifscCode", ifscCode)
         obj.put("isActive", isActive)
         return obj
     }
@@ -31,6 +37,9 @@ data class StaffMember(
                 fullName = obj.optString("fullName", ""),
                 mobile = obj.optString("mobile", ""),
                 joiningDate = obj.optString("joiningDate", ""),
+                bankName = obj.optString("bankName", ""),
+                bankAccountNo = obj.optString("bankAccountNo", ""),
+                ifscCode = obj.optString("ifscCode", ""),
                 isActive = obj.optBoolean("isActive", true)
             )
         }

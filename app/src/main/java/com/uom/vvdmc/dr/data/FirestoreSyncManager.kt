@@ -1083,6 +1083,9 @@ object FirestoreSyncManager {
                         fullName = fullName,
                         mobile = doc.getString("mobile").orEmpty(),
                         joiningDate = doc.getString("joiningDate").orEmpty(),
+                        bankName = doc.getString("bankName").orEmpty(),
+                        bankAccountNo = doc.getString("bankAccountNo").orEmpty(),
+                        ifscCode = doc.getString("ifscCode").orEmpty(),
                         isActive = doc.getBoolean("isActive") ?: true
                     )
                 }
@@ -1916,6 +1919,9 @@ object FirestoreSyncManager {
                 "fullName" to member.fullName,
                 "mobile" to member.mobile,
                 "joiningDate" to member.joiningDate,
+                "bankName" to member.bankName,
+                "bankAccountNo" to member.bankAccountNo,
+                "ifscCode" to member.ifscCode,
                 "isActive" to member.isActive,
                 "updatedAt" to System.currentTimeMillis()
             )

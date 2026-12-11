@@ -388,6 +388,9 @@ private fun StaffMemberListSection(
     var employeeNoInput by remember { mutableStateOf("") }
     var mobileInput by remember { mutableStateOf("") }
     var joiningDateInput by remember { mutableStateOf("01-01-2024") }
+    var bankNameInput by remember { mutableStateOf("") }
+    var bankAccountNoInput by remember { mutableStateOf("") }
+    var ifscCodeInput by remember { mutableStateOf("") }
     var passwordInput by remember { mutableStateOf("") }
     var originalPasswordInput by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(true) }
@@ -514,6 +517,9 @@ private fun StaffMemberListSection(
                         employeeNoInput = member.employeeNo
                         mobileInput = member.mobile
                         joiningDateInput = member.joiningDate
+                        bankNameInput = member.bankName
+                        bankAccountNoInput = member.bankAccountNo
+                        ifscCodeInput = member.ifscCode
                         originalPasswordInput = effectivePassword
                         passwordInput = effectivePassword
                         passwordVisible = true
@@ -710,16 +716,25 @@ private fun StaffMemberListSection(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Joining: ${member.joiningDate.ifBlank { "N/A" }}",
-                                    fontSize = 12.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(end = 8.dp)
-                                )
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = "Joining: ${member.joiningDate.ifBlank { "N/A" }}",
+                                        fontSize = 12.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (member.bankAccountNo.isNotBlank() || member.bankName.isNotBlank() || member.ifscCode.isNotBlank()) {
+                                        Text(
+                                            text = "Bank: ${member.bankName.ifBlank { "N/A" }} • Acc: ${member.bankAccountNo.ifBlank { "N/A" }} • IFSC: ${member.ifscCode.ifBlank { "N/A" }}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = accentBlue,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -802,6 +817,9 @@ private fun StaffMemberListSection(
                 employeeNoInput = ""
                 mobileInput = ""
                 joiningDateInput = "01-01-2024"
+                bankNameInput = ""
+                bankAccountNoInput = ""
+                ifscCodeInput = ""
                 passwordInput = ""
                 originalPasswordInput = ""
                 passwordVisible = true
@@ -958,6 +976,31 @@ private fun StaffMemberListSection(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                        value = bankNameInput,
+                        onValueChange = { bankNameInput = it },
+                        label = { Text("Bank Name (बँकेचे नाव)") },
+                        placeholder = { Text("उदा. State Bank of India") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = bankAccountNoInput,
+                        onValueChange = { bankAccountNoInput = it.filter { ch -> ch.isDigit() || ch.isLetter() } },
+                        label = { Text("Bank Account No. (खाते क्रमांक)") },
+                        placeholder = { Text("उदा. 10234567896") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = ifscCodeInput,
+                        onValueChange = { ifscCodeInput = it.uppercase(Locale.ROOT) },
+                        label = { Text("IFSC Code (आयएफएससी कोड)") },
+                        placeholder = { Text("उदा. SBIN0000300") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = passwordInput,
                         onValueChange = {
                             passwordInput = it
@@ -1010,6 +1053,9 @@ private fun StaffMemberListSection(
                             fullName = nameInput.trim(),
                             mobile = mobileInput.trim(),
                             joiningDate = joiningDateInput.trim(),
+                            bankName = bankNameInput.trim(),
+                            bankAccountNo = bankAccountNoInput.trim(),
+                            ifscCode = ifscCodeInput.trim(),
                             isActive = true
                         )
                         val draftUri = pendingNewMemberPhotoUri
@@ -1176,6 +1222,31 @@ private fun StaffMemberListSection(
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
+                        value = bankNameInput,
+                        onValueChange = { bankNameInput = it },
+                        label = { Text("Bank Name (बँकेचे नाव)") },
+                        placeholder = { Text("उदा. State Bank of India") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = bankAccountNoInput,
+                        onValueChange = { bankAccountNoInput = it.filter { ch -> ch.isDigit() || ch.isLetter() } },
+                        label = { Text("Bank Account No. (खाते क्रमांक)") },
+                        placeholder = { Text("उदा. 10234567896") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = ifscCodeInput,
+                        onValueChange = { ifscCodeInput = it.uppercase(Locale.ROOT) },
+                        label = { Text("IFSC Code (आयएफएससी कोड)") },
+                        placeholder = { Text("उदा. SBIN0000300") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
                         value = passwordInput,
                         onValueChange = {
                             passwordInput = it
@@ -1228,7 +1299,10 @@ private fun StaffMemberListSection(
                             employeeNo = employeeNoInput.trim(),
                             fullName = nameInput.trim(),
                             mobile = mobileInput.trim(),
-                            joiningDate = joiningDateInput.trim()
+                            joiningDate = joiningDateInput.trim(),
+                            bankName = bankNameInput.trim(),
+                            bankAccountNo = bankAccountNoInput.trim(),
+                            ifscCode = ifscCodeInput.trim()
                         )
                         FirestoreSyncManager.runWithSaveToast(
                             context,
