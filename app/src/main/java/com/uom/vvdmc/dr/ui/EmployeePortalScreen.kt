@@ -376,7 +376,10 @@ fun EmployeeProfileScreen(
 
                     Spacer(modifier = Modifier.width(16.dp))
 
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
                             text = displayFullName,
                             fontSize = 18.5.sp,
@@ -385,35 +388,52 @@ fun EmployeeProfileScreen(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "VVDMC Security Staff",
-                            fontSize = 14.sp,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = labelMuted
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Emp ID: $empNoDisplay • Mob: ${employee.mobile.ifBlank { "Not Set" }}",
+                            text = "Employee ID: $empNoDisplay",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = accentBlue
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Joining: ${employee.joiningDate.ifBlank { "Not Set" }} • ${if (employee.isActive) "Active" else "Inactive"}",
+                            text = "Mobile: ${employee.mobile.ifBlank { "Not Set" }}",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
                         )
-                        if (employee.bankAccountNo.isNotBlank() || employee.bankName.isNotBlank() || employee.ifscCode.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Joining: ${employee.joiningDate.ifBlank { "Not Set" }} (${if (employee.isActive) "Active" else "Inactive"})",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                        )
+                        if (employee.bankName.isNotBlank()) {
                             Text(
-                                text = "Bank: ${employee.bankName.ifBlank { "N/A" }} • Acc: ${employee.bankAccountNo.ifBlank { "N/A" }} • IFSC: ${employee.ifscCode.ifBlank { "N/A" }}",
-                                fontSize = 11.5.sp,
+                                text = "Bank Name: ${employee.bankName}",
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = accentBlue,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                color = accentBlue
+                            )
+                        }
+                        if (employee.bankAccountNo.isNotBlank()) {
+                            Text(
+                                text = "Bank Account No: ${employee.bankAccountNo}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accentBlue
+                            )
+                        }
+                        if (employee.ifscCode.isNotBlank()) {
+                            Text(
+                                text = "IFSC Code: ${employee.ifscCode}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentBlue
                             )
                         }
                     }

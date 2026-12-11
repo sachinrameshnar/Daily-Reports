@@ -724,14 +724,28 @@ private fun StaffMemberListSection(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (member.bankAccountNo.isNotBlank() || member.bankName.isNotBlank() || member.ifscCode.isNotBlank()) {
+                                    if (member.bankName.isNotBlank()) {
                                         Text(
-                                            text = "Bank: ${member.bankName.ifBlank { "N/A" }} • Acc: ${member.bankAccountNo.ifBlank { "N/A" }} • IFSC: ${member.ifscCode.ifBlank { "N/A" }}",
+                                            text = "Bank Name: ${member.bankName}",
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Medium,
-                                            color = accentBlue,
-                                            maxLines = 3,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = accentBlue
+                                        )
+                                    }
+                                    if (member.bankAccountNo.isNotBlank()) {
+                                        Text(
+                                            text = "Bank Acc No: ${member.bankAccountNo}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accentBlue
+                                        )
+                                    }
+                                    if (member.ifscCode.isNotBlank()) {
+                                        Text(
+                                            text = "IFSC Code: ${member.ifscCode}",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = accentBlue
                                         )
                                     }
                                 }
