@@ -631,6 +631,19 @@ fun AllowanceScreen(
                             heroPagerState.animateScrollToPage(targetPage)
                         }
                     },
+                    onCardClick = if (isYearlyPage) {
+                        {
+                            AppHaptics.trigger(context)
+                            PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                                context = context,
+                                reports = reports,
+                                year = selectedYear,
+                                otRate = otRate,
+                                foodRate = foodRate,
+                                employeeNameFilter = normalizedLockedEmployee
+                            )
+                        }
+                    } else null,
                     heroGradient = heroGradient,
                     heroBorder = heroBorder,
                     accentBlue = accentBlue,
@@ -1416,6 +1429,7 @@ private fun AllowanceHeroSummaryCard(
     countUnit: String,
     activePage: Int,
     onSelectPage: (Int) -> Unit,
+    onCardClick: (() -> Unit)? = null,
     heroGradient: Brush,
     heroBorder: Color,
     accentBlue: Color,
@@ -1427,7 +1441,11 @@ private fun AllowanceHeroSummaryCard(
 ) {
     val context = LocalContext.current
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = if (onCardClick != null) {
+            Modifier.fillMaxWidth().clickable { onCardClick() }
+        } else {
+            Modifier.fillMaxWidth()
+        },
         shape = RoundedCornerShape(18.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = Color.Transparent),
@@ -1458,32 +1476,66 @@ private fun AllowanceHeroSummaryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(end = 8.dp)
+                            .padding(end = 6.dp)
                     )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                AppHaptics.trigger(context)
-                                onSelectPage(if (activePage == 0) 1 else 0)
-                            }
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Box(
+                        if (onCardClick != null) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onCardClick() },
+                                shape = RoundedCornerShape(8.dp),
+                                color = accentBlue.copy(alpha = 0.15f)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PictureAsPdf,
+                                        contentDescription = null,
+                                        tint = accentBlue,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = "PDF Summary",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentBlue
+                                    )
+                                }
+                            }
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (activePage == 0) accentBlue else labelMuted.copy(alpha = 0.35f))
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (activePage == 1) accentBlue else labelMuted.copy(alpha = 0.35f))
-                        )
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    onSelectPage(if (activePage == 0) 1 else 0)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (activePage == 0) accentBlue else labelMuted.copy(alpha = 0.35f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (activePage == 1) accentBlue else labelMuted.copy(alpha = 0.35f))
+                            )
+                        }
                     }
                 }
 
