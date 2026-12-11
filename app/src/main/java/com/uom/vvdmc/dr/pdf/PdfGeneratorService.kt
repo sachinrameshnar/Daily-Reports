@@ -2601,21 +2601,23 @@ object PdfGeneratorService {
         canvas.drawText("Vigilance & Disaster Management Cell · Security Staff Allowance Summary", centerX, y + 10f, textPaint)
         y += 25f
 
-        val wSr = 40f
-        val wName = 165f
-        val wDesig = 125f
-        val wAccount = 112f
-        val wDays = 55f
-        val wRate = 65f
-        val wPaid = 68f
-        val wPending = 68f
+        val wSr = 35f
+        val wName = 145f
+        val wDesig = 105f
+        val wAccount = 95f
+        val wIfsc = 80f
+        val wDays = 48f
+        val wRate = 50f
+        val wPaid = 75f
+        val wPending = 65f
         val wTotal = 74f
 
         val xSr = margin
         val xName = xSr + wSr
         val xDesig = xName + wName
         val xAccount = xDesig + wDesig
-        val xDays = xAccount + wAccount
+        val xIfsc = xAccount + wAccount
+        val xDays = xIfsc + wIfsc
         val xRate = xDays + wDays
         val xPaid = xRate + wRate
         val xPending = xPaid + wPaid
@@ -2633,6 +2635,7 @@ object PdfGeneratorService {
         canvas.drawText("Employee Name", xName + wName / 2f, y + 17f, textPaint)
         canvas.drawText("Designation", xDesig + wDesig / 2f, y + 17f, textPaint)
         canvas.drawText("Account No.", xAccount + wAccount / 2f, y + 17f, textPaint)
+        canvas.drawText("IFSC", xIfsc + wIfsc / 2f, y + 17f, textPaint)
         canvas.drawText("Days", xDays + wDays / 2f, y + 17f, textPaint)
         canvas.drawText("Rate", xRate + wRate / 2f, y + 17f, textPaint)
         canvas.drawText("Paid (₹)", xPaid + wPaid / 2f, y + 17f, textPaint)
@@ -2652,8 +2655,12 @@ object PdfGeneratorService {
             }
             val displayName = EmployeeNameMapper.toEnglishDisplayName(matchedMember?.fullName ?: empRawName)
             val desig = "Security Guard"
-            val accountNo = matchedMember?.mobile?.takeIf { it.isNotBlank() }
+            val accountNo = matchedMember?.bankAccountNo?.takeIf { it.isNotBlank() }
                 ?: matchedMember?.employeeNo?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.mobile?.takeIf { it.isNotBlank() }
+                ?: "-"
+            val ifscCode = matchedMember?.ifscCode?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.bankName?.takeIf { it.isNotBlank() }
                 ?: "-"
 
             var empDays = 0
@@ -2702,14 +2709,15 @@ object PdfGeneratorService {
             canvas.drawRect(margin, y, rightMargin, y + rowHeight, strokePaint)
 
             textPaint.typeface = tiroFont
-            textPaint.textSize = 10f
+            textPaint.textSize = 9.5f
 
             canvas.drawText("${index + 1}", xSr + wSr / 2f, y + 16f, textPaint)
 
             textPaint.textAlign = Paint.Align.LEFT
-            drawFittedLeftText(canvas, displayName, xName + 6f, y + 16f, wName - 12f, 10f, textPaint)
-            drawFittedLeftText(canvas, desig, xDesig + 6f, y + 16f, wDesig - 12f, 10f, textPaint)
-            drawFittedLeftText(canvas, accountNo, xAccount + 6f, y + 16f, wAccount - 12f, 10f, textPaint)
+            drawFittedLeftText(canvas, displayName, xName + 5f, y + 16f, wName - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, desig, xDesig + 5f, y + 16f, wDesig - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, accountNo, xAccount + 5f, y + 16f, wAccount - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, ifscCode, xIfsc + 5f, y + 16f, wIfsc - 10f, 9.5f, textPaint)
 
             textPaint.textAlign = Paint.Align.CENTER
             canvas.drawText("$empDays", xDays + wDays / 2f, y + 16f, textPaint)
@@ -2727,9 +2735,9 @@ object PdfGeneratorService {
         canvas.drawRect(margin, y, rightMargin, y + totalRowHeight, strokePaint)
 
         textPaint.typeface = tiroBoldFont
-        textPaint.textSize = 11f
+        textPaint.textSize = 10.5f
         textPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText("YEARLY TOTAL", xSr + (wSr + wName + wDesig + wAccount) / 2f, y + 18f, textPaint)
+        canvas.drawText("YEARLY TOTAL", xSr + (wSr + wName + wDesig + wAccount + wIfsc) / 2f, y + 18f, textPaint)
         canvas.drawText("$totalDaysSum", xDays + wDays / 2f, y + 18f, textPaint)
         canvas.drawText("${formatInrNumber(totalPaidSum)}", xPaid + wPaid / 2f, y + 18f, textPaint)
         canvas.drawText("${formatInrNumber(totalPendingSum)}", xPending + wPending / 2f, y + 18f, textPaint)
