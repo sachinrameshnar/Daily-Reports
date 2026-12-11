@@ -251,6 +251,57 @@ object AllowanceRateStore {
     }
 }
 
+enum class PaymentStatus(val label: String, val code: String) {
+    PAID("PAID", "PAID"),
+    UNPAID("UNPAID", "UNPAID"),
+    PARTIAL("PARTIAL", "PARTIAL")
+}
+
+data class AllowancePaymentTransaction(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val isFood: Boolean,
+    val monthKey: String,
+    val employeeName: String,
+    val amountPaid: Int,
+    val paymentDate: String,
+    val paymentType: String = "Bank Transfer",
+    val referenceNo: String = "",
+    val remarks: String = "",
+    val timestamp: Long = System.currentTimeMillis()
+) {
+    fun toJson(): JSONObject {
+        val obj = JSONObject()
+        obj.put("id", id)
+        obj.put("isFood", isFood)
+        obj.put("monthKey", monthKey)
+        obj.put("employeeName", employeeName)
+        obj.put("amountPaid", amountPaid)
+        obj.put("paymentDate", paymentDate)
+        obj.put("paymentType", paymentType)
+        obj.put("referenceNo", referenceNo)
+        obj.put("remarks", remarks)
+        obj.put("timestamp", timestamp)
+        return obj
+    }
+
+    companion object {
+        fun fromJson(obj: JSONObject): AllowancePaymentTransaction {
+            return AllowancePaymentTransaction(
+                id = obj.optString("id", java.util.UUID.randomUUID().toString()),
+                isFood = obj.optBoolean("isFood", false),
+                monthKey = obj.optString("monthKey", ""),
+                employeeName = obj.optString("employeeName", ""),
+                amountPaid = obj.optInt("amountPaid", 0),
+                paymentDate = obj.optString("paymentDate", ""),
+                paymentType = obj.optString("paymentType", "Bank Transfer"),
+                referenceNo = obj.optString("referenceNo", ""),
+                remarks = obj.optString("remarks", ""),
+                timestamp = obj.optLong("timestamp", System.currentTimeMillis())
+            )
+        }
+    }
+}
+
 object AllowancePaidStore {
     const val PREFS_NAME = "allowance_paid_prefs"
 
@@ -292,7 +343,6 @@ object AllowancePaidStore {
             }
         }
 
-        // Fallback: check any matching person key stored under allowance_paid_prefs for this month
         val matchingEntry = prefs.all.entries.firstOrNull { (k, v) ->
             k.startsWith(keyPrefix) &&
                 !k.endsWith("_date") &&
@@ -306,5 +356,84 @@ object AllowancePaidStore {
         }
 
         return false to null
+    }
+
+    fun getPaymentTransactions(
+        context: Context,
+        isFood: Boolean,
+        monthKey: String,
+        employeeName: String
+    ): List<AllowancePaymentTransaction> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawJson = prefs.getString("key_payment_txns_v2", null) ?: return emptyList()
+        val list = mutableListOf<AllowancePaymentTransaction>()
+        try {
+            val arr = JSONArray(rawJson)
+            for (i in 0 until arr.length()) {
+                val txn = AllowancePaymentTransaction.fromJson(arr.getJSONObject(i))
+                if (txn.isFood == isFood && txn.monthKey == monthKey &&
+                    EmployeeNameMapper.matchesSamePerson(txn.employeeName, employeeName)
+                ) {
+                    list.add(txn)
+                }
+            }
+        } catch (_: Exception) {}
+        return list.sortedBy { it.timestamp }
+    }
+
+    fun addPaymentTransaction(
+        context: Context,
+        transaction: AllowancePaymentTransaction
+    ) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val rawJson = prefs.getString("key_payment_txns_v2", null)
+        val list = mutableListOf<AllowancePaymentTransaction>()
+        if (!rawJson.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(rawJson)
+                for (i in 0 until arr.length()) {
+                    list.add(AllowancePaymentTransaction.fromJson(arr.getJSONObject(i)))
+                }
+            } catch (_: Exception) {}
+        }
+        list.add(transaction)
+        val newArr = JSONArray()
+        list.forEach { newArr.put(it.toJson()) }
+        prefs.edit { putString("key_payment_txns_v2", newArr.toString()) }
+    }
+
+    fun computeMonthPaymentStatus(
+        context: Context,
+        isFood: Boolean,
+        monthKey: String,
+        employeeName: String,
+        totalDueAmount: Int
+    ): Triple<PaymentStatus, Int, String> {
+        val txns = getPaymentTransactions(context, isFood, monthKey, employeeName)
+        val (isLegacyPaid, legacyDate) = readAllowancePaidState(context, isFood, monthKey, employeeName)
+
+        val txnsPaidSum = txns.sumOf { it.amountPaid }
+
+        val actualPaidAmount = when {
+            txnsPaidSum > 0 -> txnsPaidSum
+            isLegacyPaid -> totalDueAmount
+            else -> 0
+        }
+
+        val status = when {
+            totalDueAmount <= 0 -> PaymentStatus.UNPAID
+            actualPaidAmount >= totalDueAmount -> PaymentStatus.PAID
+            actualPaidAmount > 0 -> PaymentStatus.PARTIAL
+            isLegacyPaid -> PaymentStatus.PAID
+            else -> PaymentStatus.UNPAID
+        }
+
+        val dateText = when {
+            txns.isNotEmpty() -> txns.last().paymentDate
+            isLegacyPaid && !legacyDate.isNullOrBlank() -> legacyDate
+            else -> "-"
+        }
+
+        return Triple(status, actualPaidAmount, dateText)
     }
 }
