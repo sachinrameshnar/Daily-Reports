@@ -730,7 +730,7 @@ private fun StaffMemberListSection(
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Medium,
                                             color = accentBlue,
-                                            maxLines = 1,
+                                            maxLines = 3,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }

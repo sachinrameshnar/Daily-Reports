@@ -175,6 +175,9 @@ fun EmployeeProfileScreen(
     var editEmployeeNo by remember { mutableStateOf(employee.employeeNo) }
     var editMobile by remember { mutableStateOf(employee.mobile) }
     var editJoiningDate by remember { mutableStateOf(employee.joiningDate) }
+    var editBankName by remember { mutableStateOf(employee.bankName) }
+    var editBankAccountNo by remember { mutableStateOf(employee.bankAccountNo) }
+    var editIfscCode by remember { mutableStateOf(employee.ifscCode) }
     var editProfileError by remember { mutableStateOf<String?>(null) }
 
     fun openEditProfileDialog() {
@@ -182,6 +185,9 @@ fun EmployeeProfileScreen(
         editEmployeeNo = employee.employeeNo
         editMobile = employee.mobile
         editJoiningDate = employee.joiningDate.ifBlank { "01-01-2024" }
+        editBankName = employee.bankName
+        editBankAccountNo = employee.bankAccountNo
+        editIfscCode = employee.ifscCode
         editProfileError = null
         showEditProfileDialog = true
     }
@@ -399,6 +405,17 @@ fun EmployeeProfileScreen(
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f)
                         )
+                        if (employee.bankAccountNo.isNotBlank() || employee.bankName.isNotBlank() || employee.ifscCode.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Bank: ${employee.bankName.ifBlank { "N/A" }} • Acc: ${employee.bankAccountNo.ifBlank { "N/A" }} • IFSC: ${employee.ifscCode.ifBlank { "N/A" }}",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = accentBlue,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(8.dp))
@@ -1151,6 +1168,34 @@ fun EmployeeProfileScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = editBankName,
+                        onValueChange = { editBankName = it },
+                        label = { Text("Bank Name (बँकेचे नाव)") },
+                        placeholder = { Text("उदा. State Bank of India") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editBankAccountNo,
+                        onValueChange = { editBankAccountNo = it.filter { ch -> ch.isDigit() || ch.isLetter() } },
+                        label = { Text("Bank Account No. (खाते क्रमांक)") },
+                        placeholder = { Text("उदा. 10234567896") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editIfscCode,
+                        onValueChange = { editIfscCode = it.uppercase(Locale.ROOT) },
+                        label = { Text("IFSC Code (आयएफएससी कोड)") },
+                        placeholder = { Text("उदा. SBIN0000300") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     if (!editProfileError.isNullOrBlank()) {
                         Text(
                             text = editProfileError!!,
@@ -1174,7 +1219,10 @@ fun EmployeeProfileScreen(
                             fullName = trimmedName,
                             employeeNo = editEmployeeNo.trim(),
                             mobile = editMobile.trim(),
-                            joiningDate = editJoiningDate.trim()
+                            joiningDate = editJoiningDate.trim(),
+                            bankName = editBankName.trim(),
+                            bankAccountNo = editBankAccountNo.trim(),
+                            ifscCode = editIfscCode.trim()
                         )
                         FirestoreSyncManager.runWithSaveToast(context, "Profile Updated") { onCloudResult ->
                             onUpdateProfile(updated, onCloudResult)
