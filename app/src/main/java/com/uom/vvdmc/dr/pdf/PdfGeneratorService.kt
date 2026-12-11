@@ -1504,6 +1504,10 @@ object PdfGeneratorService {
         employeeName: String? = null,
         fileTag: String? = null
     ): File {
+        if (employeeName.isNullOrBlank()) {
+            return createConsolidatedMonthlyOtSummaryPdf(context, reports, otRate, fileTag)
+        }
+
         val pdfDocument = PdfDocument()
         val sortedReports = reports.sortedBy { sortableDateKey(it.date) }
         val tiroFont = getTiroRegularFont(context)
@@ -1780,6 +1784,10 @@ object PdfGeneratorService {
         employeeName: String? = null,
         fileTag: String? = null
     ): File {
+        if (employeeName.isNullOrBlank()) {
+            return createConsolidatedMonthlyFoodSummaryPdf(context, reports, foodRate, fileTag)
+        }
+
         val pdfDocument = PdfDocument()
         val sortedReports = reports.sortedBy { sortableDateKey(it.date) }
         val tiroFont = getTiroRegularFont(context)
@@ -2746,6 +2754,462 @@ object PdfGeneratorService {
         return outputFile
     }
 
+    private fun createConsolidatedMonthlyOtSummaryPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        otRate: Double,
+        fileTag: String? = null
+    ): File {
+        val pdfDocument = PdfDocument()
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val logoBitmap = getScaledLogoBitmap(context)
+
+        val staffRepo = StaffRepository(context)
+        val allStaffMembers = staffRepo.getStaffMembers()
+        val paidPrefs = context.getSharedPreferences(AllowancePaidStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val dateRateOverrides = AllowanceRateStore.getOverridesByDateMap(context)
+
+        val sortedReports = reports.sortedBy { sortableDateKey(it.date) }
+        val sampleDate = sortedReports.firstOrNull()?.date ?: "01-11-2026"
+        val monthInfo = parseMonthSortInfo(sampleDate)
+        val monthKey = monthInfo.monthKey
+
+        val targetEmployees = allStaffMembers
+            .filter { it.isActive }
+            .map { it.fullName }
+            .toMutableList()
+
+        sortedReports.forEach { report ->
+            listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).forEach { raw ->
+                raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }.forEach { entry ->
+                    val base = extractBaseGuardName(entry)
+                    if (base.isNotBlank() && targetEmployees.none { EmployeeNameMapper.matchesSamePerson(it, base) }) {
+                        targetEmployees.add(base)
+                    }
+                }
+            }
+        }
+
+        val pageWidth = 842
+        val pageHeight = 595
+        val margin = 35f
+        val contentWidth = pageWidth - (margin * 2f)
+        val rightMargin = margin + contentWidth
+        val centerX = pageWidth / 2f
+
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            color = Color.BLACK
+            strokeWidth = 1.2f
+        }
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+            typeface = tiroFont
+        }
+
+        var y = 25f
+
+        if (logoBitmap != null) {
+            val logoHeight = 45f
+            val logoWidth = logoHeight * (logoBitmap.width.toFloat() / logoBitmap.height.toFloat())
+            val logoRect = RectF(margin, y, margin + logoWidth, y + logoHeight)
+            val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            canvas.drawBitmap(logoBitmap, null, logoRect, bitmapPaint)
+        }
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = tiroBoldFont
+        textPaint.color = Color.BLACK
+        textPaint.textSize = 17f
+        canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 15f, textPaint)
+        y += 22f
+
+        textPaint.textSize = 14f
+        canvas.drawText("CONSOLIDATED MONTHLY OT ALLOWANCE SUMMARY — ${monthInfo.englishTitle.uppercase(Locale.ROOT)}", centerX, y + 12f, textPaint)
+        y += 18f
+
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 10f
+        textPaint.color = Color.rgb(80, 80, 80)
+        canvas.drawText("Vigilance & Disaster Management Cell · Security Staff OT Allowance Summary", centerX, y + 10f, textPaint)
+        y += 25f
+
+        val wSr = 35f
+        val wName = 145f
+        val wDesig = 105f
+        val wAccount = 95f
+        val wIfsc = 80f
+        val wDays = 48f
+        val wRate = 50f
+        val wAmount = 75f
+        val wStatus = 65f
+        val wDate = 74f
+
+        val xSr = margin
+        val xName = xSr + wSr
+        val xDesig = xName + wName
+        val xAccount = xDesig + wDesig
+        val xIfsc = xAccount + wAccount
+        val xDays = xIfsc + wIfsc
+        val xRate = xDays + wDays
+        val xAmount = xRate + wRate
+        val xStatus = xAmount + wAmount
+        val xDate = xStatus + wStatus
+
+        val headerHeight = 26f
+        canvas.drawRect(margin, y, rightMargin, y + headerHeight, strokePaint)
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 10f
+        textPaint.color = Color.BLACK
+
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("Sr.", xSr + wSr / 2f, y + 17f, textPaint)
+        canvas.drawText("Employee Name", xName + wName / 2f, y + 17f, textPaint)
+        canvas.drawText("Designation", xDesig + wDesig / 2f, y + 17f, textPaint)
+        canvas.drawText("Account No.", xAccount + wAccount / 2f, y + 17f, textPaint)
+        canvas.drawText("IFSC", xIfsc + wIfsc / 2f, y + 17f, textPaint)
+        canvas.drawText("OT Duties", xDays + wDays / 2f, y + 17f, textPaint)
+        canvas.drawText("Rate (₹)", xRate + wRate / 2f, y + 17f, textPaint)
+        canvas.drawText("OT Amount (₹)", xAmount + wAmount / 2f, y + 17f, textPaint)
+        canvas.drawText("Status", xStatus + wStatus / 2f, y + 17f, textPaint)
+        canvas.drawText("Paid Date", xDate + wDate / 2f, y + 17f, textPaint)
+
+        y += headerHeight
+
+        var totalOtDutiesSum = 0
+        var totalOtAmountSum = 0
+
+        targetEmployees.forEachIndexed { index, empRawName ->
+            val matchedMember = allStaffMembers.firstOrNull {
+                EmployeeNameMapper.matchesSamePerson(it.fullName, empRawName)
+            }
+            val displayName = EmployeeNameMapper.toEnglishDisplayName(matchedMember?.fullName ?: empRawName)
+            val desig = "Security Guard"
+            val accountNo = matchedMember?.bankAccountNo?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.employeeNo?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.mobile?.takeIf { it.isNotBlank() }
+                ?: "-"
+            val ifscCode = matchedMember?.ifscCode?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.bankName?.takeIf { it.isNotBlank() }
+                ?: "-"
+
+            var otCount = 0
+            var otDouble = 0.0
+            sortedReports.forEach { report ->
+                val count = listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).sumOf { raw ->
+                    raw.split("\n").map { it.trim() }.count { entry ->
+                        entry.isNotBlank() && EmployeeNameMapper.matchesRawEntry(entry, empRawName)
+                    }
+                }
+                if (count > 0) {
+                    otCount += count
+                    val r = AllowanceRateStore.resolveOtRate(report.date, empRawName, otRate, dateRateOverrides)
+                    otDouble += count * r
+                }
+            }
+
+            val otAmt = otDouble.roundToInt()
+            val (isPaid, paidDate) = AllowancePaidStore.readAllowancePaidState(paidPrefs, isFood = false, monthKey = monthKey, employeeName = empRawName)
+
+            totalOtDutiesSum += otCount
+            totalOtAmountSum += otAmt
+
+            val rowHeight = 24f
+            canvas.drawRect(margin, y, rightMargin, y + rowHeight, strokePaint)
+
+            textPaint.typeface = tiroFont
+            textPaint.textSize = 9.5f
+
+            canvas.drawText("${index + 1}", xSr + wSr / 2f, y + 16f, textPaint)
+
+            textPaint.textAlign = Paint.Align.LEFT
+            drawFittedLeftText(canvas, displayName, xName + 5f, y + 16f, wName - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, desig, xDesig + 5f, y + 16f, wDesig - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, accountNo, xAccount + 5f, y + 16f, wAccount - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, ifscCode, xIfsc + 5f, y + 16f, wIfsc - 10f, 9.5f, textPaint)
+
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("$otCount", xDays + wDays / 2f, y + 16f, textPaint)
+            canvas.drawText("${otRate.roundToInt()}", xRate + wRate / 2f, y + 16f, textPaint)
+
+            textPaint.typeface = tiroBoldFont
+            canvas.drawText("${formatInrNumber(otAmt)}", xAmount + wAmount / 2f, y + 16f, textPaint)
+
+            textPaint.typeface = tiroFont
+            textPaint.textSize = 9f
+            val paidDateStr = paidDate.orEmpty()
+            canvas.drawText(if (isPaid) "PAID ✓" else "UNPAID ⌛", xStatus + wStatus / 2f, y + 16f, textPaint)
+            canvas.drawText(if (isPaid && paidDateStr.isNotBlank()) paidDateStr else "-", xDate + wDate / 2f, y + 16f, textPaint)
+
+            y += rowHeight
+        }
+
+        val totalRowHeight = 28f
+        canvas.drawRect(margin, y, rightMargin, y + totalRowHeight, strokePaint)
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 10.5f
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("MONTHLY OT TOTAL", xSr + (wSr + wName + wDesig + wAccount + wIfsc) / 2f, y + 18f, textPaint)
+        canvas.drawText("$totalOtDutiesSum", xDays + wDays / 2f, y + 18f, textPaint)
+        canvas.drawText("₹ ${formatInrNumber(totalOtAmountSum)}", xAmount + wAmount / 2f, y + 18f, textPaint)
+
+        y += totalRowHeight + 20f
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = 11.5f
+        canvas.drawText("Total Monthly OT Amount in Words: ${convertNumberToWords(totalOtAmountSum.toLong())}", centerX, y, textPaint)
+
+        pdfDocument.finishPage(page)
+
+        val outputDir = File(context.cacheDir, "reports_pdf")
+        if (!outputDir.exists()) outputDir.mkdirs()
+        val tagSuffix = if (!fileTag.isNullOrBlank()) "_$fileTag" else ""
+        val outputFile = File(outputDir, "Consolidated_Monthly_OT_Summary_${monthKey}${tagSuffix}.pdf")
+        val outputStream = FileOutputStream(outputFile)
+        pdfDocument.writeTo(outputStream)
+        outputStream.close()
+        pdfDocument.close()
+
+        return outputFile
+    }
+
+    private fun createConsolidatedMonthlyFoodSummaryPdf(
+        context: Context,
+        reports: List<DailyReport>,
+        foodRate: Double,
+        fileTag: String? = null
+    ): File {
+        val pdfDocument = PdfDocument()
+        val tiroFont = getTiroRegularFont(context)
+        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val logoBitmap = getScaledLogoBitmap(context)
+
+        val staffRepo = StaffRepository(context)
+        val allStaffMembers = staffRepo.getStaffMembers()
+        val paidPrefs = context.getSharedPreferences(AllowancePaidStore.PREFS_NAME, Context.MODE_PRIVATE)
+        val dateRateOverrides = AllowanceRateStore.getOverridesByDateMap(context)
+
+        val sortedReports = reports.sortedBy { sortableDateKey(it.date) }
+        val sampleDate = sortedReports.firstOrNull()?.date ?: "01-11-2026"
+        val monthInfo = parseMonthSortInfo(sampleDate)
+        val monthKey = monthInfo.monthKey
+
+        val targetEmployees = allStaffMembers
+            .filter { it.isActive }
+            .map { it.fullName }
+            .toMutableList()
+
+        sortedReports.forEach { report ->
+            listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).forEach { raw ->
+                raw.split("\n").map { it.trim() }.filter { it.isNotBlank() }.forEach { entry ->
+                    val base = extractBaseGuardName(entry)
+                    if (base.isNotBlank() && targetEmployees.none { EmployeeNameMapper.matchesSamePerson(it, base) }) {
+                        targetEmployees.add(base)
+                    }
+                }
+            }
+        }
+
+        val pageWidth = 842
+        val pageHeight = 595
+        val margin = 35f
+        val contentWidth = pageWidth - (margin * 2f)
+        val rightMargin = margin + contentWidth
+        val centerX = pageWidth / 2f
+
+        val pageInfo = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, 1).create()
+        val page = pdfDocument.startPage(pageInfo)
+        val canvas = page.canvas
+
+        val strokePaint = Paint().apply {
+            isAntiAlias = true
+            style = Paint.Style.STROKE
+            color = Color.BLACK
+            strokeWidth = 1.2f
+        }
+        val textPaint = Paint().apply {
+            isAntiAlias = true
+            color = Color.BLACK
+            typeface = tiroFont
+        }
+
+        var y = 25f
+
+        if (logoBitmap != null) {
+            val logoHeight = 45f
+            val logoWidth = logoHeight * (logoBitmap.width.toFloat() / logoBitmap.height.toFloat())
+            val logoRect = RectF(margin, y, margin + logoWidth, y + logoHeight)
+            val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            canvas.drawBitmap(logoBitmap, null, logoRect, bitmapPaint)
+        }
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.typeface = tiroBoldFont
+        textPaint.color = Color.BLACK
+        textPaint.textSize = 17f
+        canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 15f, textPaint)
+        y += 22f
+
+        textPaint.textSize = 14f
+        canvas.drawText("CONSOLIDATED MONTHLY FOOD ALLOWANCE SUMMARY — ${monthInfo.englishTitle.uppercase(Locale.ROOT)}", centerX, y + 12f, textPaint)
+        y += 18f
+
+        textPaint.typeface = tiroFont
+        textPaint.textSize = 10f
+        textPaint.color = Color.rgb(80, 80, 80)
+        canvas.drawText("Vigilance & Disaster Management Cell · Security Staff Food Allowance Summary", centerX, y + 10f, textPaint)
+        y += 25f
+
+        val wSr = 35f
+        val wName = 145f
+        val wDesig = 105f
+        val wAccount = 95f
+        val wIfsc = 80f
+        val wDays = 48f
+        val wRate = 50f
+        val wAmount = 75f
+        val wStatus = 65f
+        val wDate = 74f
+
+        val xSr = margin
+        val xName = xSr + wSr
+        val xDesig = xName + wName
+        val xAccount = xDesig + wDesig
+        val xIfsc = xAccount + wAccount
+        val xDays = xIfsc + wIfsc
+        val xRate = xDays + wDays
+        val xAmount = xRate + wRate
+        val xStatus = xAmount + wAmount
+        val xDate = xStatus + wStatus
+
+        val headerHeight = 26f
+        canvas.drawRect(margin, y, rightMargin, y + headerHeight, strokePaint)
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 10f
+        textPaint.color = Color.BLACK
+
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("Sr.", xSr + wSr / 2f, y + 17f, textPaint)
+        canvas.drawText("Employee Name", xName + wName / 2f, y + 17f, textPaint)
+        canvas.drawText("Designation", xDesig + wDesig / 2f, y + 17f, textPaint)
+        canvas.drawText("Account No.", xAccount + wAccount / 2f, y + 17f, textPaint)
+        canvas.drawText("IFSC", xIfsc + wIfsc / 2f, y + 17f, textPaint)
+        canvas.drawText("Food Days", xDays + wDays / 2f, y + 17f, textPaint)
+        canvas.drawText("Rate (₹)", xRate + wRate / 2f, y + 17f, textPaint)
+        canvas.drawText("Food Amount (₹)", xAmount + wAmount / 2f, y + 17f, textPaint)
+        canvas.drawText("Status", xStatus + wStatus / 2f, y + 17f, textPaint)
+        canvas.drawText("Paid Date", xDate + wDate / 2f, y + 17f, textPaint)
+
+        y += headerHeight
+
+        var totalFoodDaysSum = 0
+        var totalFoodAmountSum = 0
+
+        targetEmployees.forEachIndexed { index, empRawName ->
+            val matchedMember = allStaffMembers.firstOrNull {
+                EmployeeNameMapper.matchesSamePerson(it.fullName, empRawName)
+            }
+            val displayName = EmployeeNameMapper.toEnglishDisplayName(matchedMember?.fullName ?: empRawName)
+            val desig = "Security Guard"
+            val accountNo = matchedMember?.bankAccountNo?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.employeeNo?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.mobile?.takeIf { it.isNotBlank() }
+                ?: "-"
+            val ifscCode = matchedMember?.ifscCode?.takeIf { it.isNotBlank() }
+                ?: matchedMember?.bankName?.takeIf { it.isNotBlank() }
+                ?: "-"
+
+            var foodCount = 0
+            var foodDouble = 0.0
+            sortedReports.forEach { report ->
+                val count = listOf(report.shift1Ot, report.shift2Ot, report.shift3Ot).sumOf { raw ->
+                    raw.split("\n").map { it.trim() }.count { entry ->
+                        entry.isNotBlank() && EmployeeNameMapper.matchesRawEntry(entry, empRawName)
+                    }
+                }
+                if (count > 0) {
+                    foodCount += count
+                    val r = AllowanceRateStore.resolveFoodRate(report.date, empRawName, foodRate, dateRateOverrides)
+                    foodDouble += count * r
+                }
+            }
+
+            val foodAmt = foodDouble.roundToInt()
+            val (isPaid, paidDate) = AllowancePaidStore.readAllowancePaidState(paidPrefs, isFood = true, monthKey = monthKey, employeeName = empRawName)
+
+            totalFoodDaysSum += foodCount
+            totalFoodAmountSum += foodAmt
+
+            val rowHeight = 24f
+            canvas.drawRect(margin, y, rightMargin, y + rowHeight, strokePaint)
+
+            textPaint.typeface = tiroFont
+            textPaint.textSize = 9.5f
+
+            canvas.drawText("${index + 1}", xSr + wSr / 2f, y + 16f, textPaint)
+
+            textPaint.textAlign = Paint.Align.LEFT
+            drawFittedLeftText(canvas, displayName, xName + 5f, y + 16f, wName - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, desig, xDesig + 5f, y + 16f, wDesig - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, accountNo, xAccount + 5f, y + 16f, wAccount - 10f, 9.5f, textPaint)
+            drawFittedLeftText(canvas, ifscCode, xIfsc + 5f, y + 16f, wIfsc - 10f, 9.5f, textPaint)
+
+            textPaint.textAlign = Paint.Align.CENTER
+            canvas.drawText("$foodCount", xDays + wDays / 2f, y + 16f, textPaint)
+            canvas.drawText("${foodRate.roundToInt()}", xRate + wRate / 2f, y + 16f, textPaint)
+
+            textPaint.typeface = tiroBoldFont
+            canvas.drawText("${formatInrNumber(foodAmt)}", xAmount + wAmount / 2f, y + 16f, textPaint)
+
+            textPaint.typeface = tiroFont
+            textPaint.textSize = 9f
+            val paidDateStr = paidDate.orEmpty()
+            canvas.drawText(if (isPaid) "PAID ✓" else "UNPAID ⌛", xStatus + wStatus / 2f, y + 16f, textPaint)
+            canvas.drawText(if (isPaid && paidDateStr.isNotBlank()) paidDateStr else "-", xDate + wDate / 2f, y + 16f, textPaint)
+
+            y += rowHeight
+        }
+
+        val totalRowHeight = 28f
+        canvas.drawRect(margin, y, rightMargin, y + totalRowHeight, strokePaint)
+
+        textPaint.typeface = tiroBoldFont
+        textPaint.textSize = 10.5f
+        textPaint.textAlign = Paint.Align.CENTER
+        canvas.drawText("MONTHLY FOOD ALLOWANCE TOTAL", xSr + (wSr + wName + wDesig + wAccount + wIfsc) / 2f, y + 18f, textPaint)
+        canvas.drawText("$totalFoodDaysSum", xDays + wDays / 2f, y + 18f, textPaint)
+        canvas.drawText("₹ ${formatInrNumber(totalFoodAmountSum)}", xAmount + wAmount / 2f, y + 18f, textPaint)
+
+        y += totalRowHeight + 20f
+
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = 11.5f
+        canvas.drawText("Total Monthly Food Allowance Amount in Words: ${convertNumberToWords(totalFoodAmountSum.toLong())}", centerX, y, textPaint)
+
+        pdfDocument.finishPage(page)
+
+        val outputDir = File(context.cacheDir, "reports_pdf")
+        if (!outputDir.exists()) outputDir.mkdirs()
+        val tagSuffix = if (!fileTag.isNullOrBlank()) "_$fileTag" else ""
+        val outputFile = File(outputDir, "Consolidated_Monthly_Food_Summary_${monthKey}${tagSuffix}.pdf")
+        val outputStream = FileOutputStream(outputFile)
+        pdfDocument.writeTo(outputStream)
+        outputStream.close()
+        pdfDocument.close()
+
+        return outputFile
+    }
+
     private fun buildEmployeeFileSuffix(employeeName: String?): String {
         if (employeeName.isNullOrBlank()) return ""
         val sanitized = employeeName.trim()
@@ -2756,6 +3220,68 @@ object PdfGeneratorService {
 
     private fun formatInrNumber(amount: Int): String {
         return NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN")).format(amount)
+    }
+
+    private data class MonthSortInfo(
+        val sortKey: Int,
+        val monthKey: String,
+        val englishTitle: String,
+        val marathiTitle: String
+    )
+
+    private fun parseMonthSortInfo(dateStr: String): MonthSortInfo {
+        return try {
+            val normalized = normalizePdfDigits(dateStr)
+            val parts = normalized.split("-")
+            val monthNum = (parts.getOrNull(1)?.toIntOrNull() ?: 11).coerceIn(1, 12)
+            val yearNum = parts.getOrNull(2)?.toIntOrNull() ?: 2026
+
+            val englishMonth = when (monthNum) {
+                1 -> "January"
+                2 -> "February"
+                3 -> "March"
+                4 -> "April"
+                5 -> "May"
+                6 -> "June"
+                7 -> "July"
+                8 -> "August"
+                9 -> "September"
+                10 -> "October"
+                11 -> "November"
+                12 -> "December"
+                else -> "November"
+            }
+
+            val marathiMonth = when (monthNum) {
+                1 -> "जानेवारी"
+                2 -> "फेब्रुवारी"
+                3 -> "मार्च"
+                4 -> "एप्रिल"
+                5 -> "मे"
+                6 -> "जून"
+                7 -> "जुलै"
+                8 -> "ऑगस्ट"
+                9 -> "सप्टेंबर"
+                10 -> "ऑक्टोबर"
+                11 -> "नोव्हेंबर"
+                12 -> "डिसेंबर"
+                else -> "नोव्हेंबर"
+            }
+
+            MonthSortInfo(
+                sortKey = yearNum * 100 + monthNum,
+                monthKey = "%02d-%04d".format(monthNum, yearNum),
+                englishTitle = "$englishMonth $yearNum",
+                marathiTitle = "$marathiMonth $yearNum"
+            )
+        } catch (_: Exception) {
+            MonthSortInfo(
+                sortKey = 202611,
+                monthKey = "11-2026",
+                englishTitle = "November 2026",
+                marathiTitle = "नोव्हेंबर 2026"
+            )
+        }
     }
 
     private fun numberToMarathiRupeesWords(amount: Int): String {
