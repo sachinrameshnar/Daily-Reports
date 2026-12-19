@@ -2886,33 +2886,53 @@ object PdfGeneratorService {
                 drawFittedCenteredText(canvas, box.value, rect.centerX(), cardTop + 36f, singleCardW - 12f, 13.5f, textPaint)
             }
 
-            // 5. Color Legend Strip
+            // 5. Color Legend Strip (Each legend item centered directly under its corresponding summary box)
             val legendY = cardTop + cardH + 20f
-            val dotRadius = 4f
+            val dotRadius = 3.8f
+            val markerGap = 4.5f
+            val squareSize = 8.5f
+
+            data class LegendItem(val label: String, val textColor: Int, val markerColor: Int, val isSquare: Boolean)
+            val legendItems = listOf(
+                LegendItem("Paid Month / Amount", paidGreenColor, paidGreenColor, isSquare = false),
+                LegendItem("Unpaid Month / Pending Amount", unpaidRedColor, unpaidRedColor, isSquare = false),
+                LegendItem("Total Pending Highlight", headerBlueColor, yellowBgColor, isSquare = true)
+            )
+
             textPaint.typeface = serifFont
-            textPaint.textSize = 9.5f
             textPaint.textAlign = Paint.Align.LEFT
-            val legendStartX = margin + 4f
+            legendItems.forEachIndexed { i, item ->
+                val boxCenterX = margin + i * (singleCardW + cardGap) + (singleCardW / 2f)
+                val markerWidth = if (item.isSquare) squareSize else (dotRadius * 2f)
+                val maxTextW = singleCardW - markerWidth - markerGap - 4f
 
-            fillPaint.color = paidGreenColor
-            canvas.drawCircle(legendStartX + dotRadius, legendY - 3f, dotRadius, fillPaint)
-            textPaint.color = paidGreenColor
-            canvas.drawText("Paid Month / Amount", legendStartX + 12f, legendY, textPaint)
+                var fontSize = 9.2f
+                textPaint.textSize = fontSize
+                var textW = textPaint.measureText(item.label)
+                if (textW > maxTextW && maxTextW > 1f) {
+                    fontSize = (fontSize * (maxTextW / textW)).coerceAtLeast(7.0f)
+                    textPaint.textSize = fontSize
+                    textW = textPaint.measureText(item.label)
+                }
 
-            val leg2X = legendStartX + 135f
-            fillPaint.color = unpaidRedColor
-            canvas.drawCircle(leg2X + dotRadius, legendY - 3f, dotRadius, fillPaint)
-            textPaint.color = unpaidRedColor
-            canvas.drawText("Unpaid Month / Pending Amount", leg2X + 12f, legendY, textPaint)
+                val totalW = markerWidth + markerGap + textW
+                val startX = boxCenterX - (totalW / 2f)
 
-            val leg3X = leg2X + 175f
-            fillPaint.color = yellowBgColor
-            canvas.drawRect(leg3X, legendY - 7f, leg3X + 9f, legendY + 1f, fillPaint)
-            strokePaint.color = borderRoseColor
-            strokePaint.strokeWidth = 0.8f
-            canvas.drawRect(leg3X, legendY - 7f, leg3X + 9f, legendY + 1f, strokePaint)
-            textPaint.color = headerBlueColor
-            canvas.drawText("Total Pending Highlight", leg3X + 13f, legendY, textPaint)
+                if (item.isSquare) {
+                    val sqTop = legendY - squareSize + 1.5f
+                    fillPaint.color = item.markerColor
+                    canvas.drawRect(startX, sqTop, startX + squareSize, sqTop + squareSize, fillPaint)
+                    strokePaint.color = borderRoseColor
+                    strokePaint.strokeWidth = 0.8f
+                    canvas.drawRect(startX, sqTop, startX + squareSize, sqTop + squareSize, strokePaint)
+                } else {
+                    fillPaint.color = item.markerColor
+                    canvas.drawCircle(startX + dotRadius, legendY - 2.8f, dotRadius, fillPaint)
+                }
+
+                textPaint.color = item.textColor
+                canvas.drawText(item.label, startX + markerWidth + markerGap, legendY, textPaint)
+            }
 
             // 6. Subtle Footer
             textPaint.typeface = serifFont
