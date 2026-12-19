@@ -425,6 +425,24 @@ object PdfGeneratorService {
         }
     }
 
+    private fun getTimesNewRomanSerifFont(context: Context): Typeface {
+        return try {
+            ResourcesCompat.getFont(context, R.font.times_new_roman_serif)
+                ?: Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        } catch (_: Exception) {
+            Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+        }
+    }
+
+    private fun getOswaldBoldFont(context: Context): Typeface {
+        return try {
+            ResourcesCompat.getFont(context, R.font.oswald_bold)
+                ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        } catch (_: Exception) {
+            Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+    }
+
     fun createMonthlyPdf(
         context: Context,
         reports: List<DailyReport>
@@ -2522,8 +2540,8 @@ object PdfGeneratorService {
         foodRate: Double
     ): File {
         val pdfDocument = PdfDocument()
-        val tiroFont = getTiroRegularFont(context)
-        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val serifFont = getTimesNewRomanSerifFont(context)
+        val oswaldBoldFont = getOswaldBoldFont(context)
         val logoBitmap = getScaledLogoBitmap(context)
 
         val staffRepo = StaffRepository(context)
@@ -2571,7 +2589,7 @@ object PdfGeneratorService {
         val textPaint = Paint().apply {
             isAntiAlias = true
             color = Color.BLACK
-            typeface = tiroFont
+            typeface = serifFont
         }
 
         var y = 25f
@@ -2585,7 +2603,7 @@ object PdfGeneratorService {
         }
 
         textPaint.textAlign = Paint.Align.CENTER
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.color = Color.BLACK
         textPaint.textSize = 17f
         canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 15f, textPaint)
@@ -2595,7 +2613,7 @@ object PdfGeneratorService {
         canvas.drawText("CONSOLIDATED YEARLY SUMMARY — $year", centerX, y + 12f, textPaint)
         y += 18f
 
-        textPaint.typeface = tiroFont
+        textPaint.typeface = serifFont
         textPaint.textSize = 10f
         textPaint.color = Color.rgb(80, 80, 80)
         canvas.drawText("Vigilance & Disaster Management Cell · Security Staff Allowance Summary", centerX, y + 10f, textPaint)
@@ -2626,7 +2644,7 @@ object PdfGeneratorService {
         val headerHeight = 26f
         canvas.drawRect(margin, y, rightMargin, y + headerHeight, strokePaint)
 
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.textSize = 10.5f
         textPaint.color = Color.BLACK
 
@@ -2708,7 +2726,7 @@ object PdfGeneratorService {
             val rowHeight = 24f
             canvas.drawRect(margin, y, rightMargin, y + rowHeight, strokePaint)
 
-            textPaint.typeface = tiroFont
+            textPaint.typeface = serifFont
             textPaint.textSize = 9.5f
 
             canvas.drawText("${index + 1}", xSr + wSr / 2f, y + 16f, textPaint)
@@ -2725,7 +2743,7 @@ object PdfGeneratorService {
             canvas.drawText("${formatInrNumber(empPaid)}", xPaid + wPaid / 2f, y + 16f, textPaint)
             canvas.drawText("${formatInrNumber(empPending)}", xPending + wPending / 2f, y + 16f, textPaint)
 
-            textPaint.typeface = tiroBoldFont
+            textPaint.typeface = oswaldBoldFont
             canvas.drawText("${formatInrNumber(empTotal)}", xTotal + wTotal / 2f, y + 16f, textPaint)
 
             y += rowHeight
@@ -2734,7 +2752,7 @@ object PdfGeneratorService {
         val totalRowHeight = 28f
         canvas.drawRect(margin, y, rightMargin, y + totalRowHeight, strokePaint)
 
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.textSize = 10.5f
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText("YEARLY TOTAL", xSr + (wSr + wName + wDesig + wAccount + wIfsc) / 2f, y + 18f, textPaint)
@@ -2745,6 +2763,7 @@ object PdfGeneratorService {
 
         y += totalRowHeight + 20f
 
+        textPaint.typeface = oswaldBoldFont
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = 11.5f
         canvas.drawText("Total Yearly Amount in Words: ${convertNumberToWords(totalAmountSum.toLong())}", centerX, y, textPaint)
@@ -2769,8 +2788,8 @@ object PdfGeneratorService {
         fileTag: String? = null
     ): File {
         val pdfDocument = PdfDocument()
-        val tiroFont = getTiroRegularFont(context)
-        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val serifFont = getTimesNewRomanSerifFont(context)
+        val oswaldBoldFont = getOswaldBoldFont(context)
         val logoBitmap = getScaledLogoBitmap(context)
 
         val staffRepo = StaffRepository(context)
@@ -2819,7 +2838,7 @@ object PdfGeneratorService {
         val textPaint = Paint().apply {
             isAntiAlias = true
             color = Color.BLACK
-            typeface = tiroFont
+            typeface = serifFont
         }
 
         var y = 25f
@@ -2833,7 +2852,7 @@ object PdfGeneratorService {
         }
 
         textPaint.textAlign = Paint.Align.CENTER
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.color = Color.BLACK
         textPaint.textSize = 17f
         canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 15f, textPaint)
@@ -2843,7 +2862,7 @@ object PdfGeneratorService {
         canvas.drawText("CONSOLIDATED MONTHLY OT ALLOWANCE SUMMARY — ${monthInfo.englishTitle.uppercase(Locale.ROOT)}", centerX, y + 12f, textPaint)
         y += 18f
 
-        textPaint.typeface = tiroFont
+        textPaint.typeface = serifFont
         textPaint.textSize = 10f
         textPaint.color = Color.rgb(80, 80, 80)
         canvas.drawText("Vigilance & Disaster Management Cell · Security Staff OT Allowance Summary", centerX, y + 10f, textPaint)
@@ -2874,7 +2893,7 @@ object PdfGeneratorService {
         val headerHeight = 26f
         canvas.drawRect(margin, y, rightMargin, y + headerHeight, strokePaint)
 
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.textSize = 10f
         textPaint.color = Color.BLACK
 
@@ -2933,7 +2952,7 @@ object PdfGeneratorService {
             val rowHeight = 24f
             canvas.drawRect(margin, y, rightMargin, y + rowHeight, strokePaint)
 
-            textPaint.typeface = tiroFont
+            textPaint.typeface = serifFont
             textPaint.textSize = 9.5f
 
             canvas.drawText("${index + 1}", xSr + wSr / 2f, y + 16f, textPaint)
@@ -2948,10 +2967,10 @@ object PdfGeneratorService {
             canvas.drawText("$otCount", xDays + wDays / 2f, y + 16f, textPaint)
             canvas.drawText("${otRate.roundToInt()}", xRate + wRate / 2f, y + 16f, textPaint)
 
-            textPaint.typeface = tiroBoldFont
+            textPaint.typeface = oswaldBoldFont
             canvas.drawText("${formatInrNumber(otAmt)}", xAmount + wAmount / 2f, y + 16f, textPaint)
 
-            textPaint.typeface = tiroFont
+            textPaint.typeface = serifFont
             textPaint.textSize = 9f
             val paidDateStr = paidDate.orEmpty()
             canvas.drawText(if (isPaid) "PAID ✓" else "UNPAID ⌛", xStatus + wStatus / 2f, y + 16f, textPaint)
@@ -2963,7 +2982,7 @@ object PdfGeneratorService {
         val totalRowHeight = 28f
         canvas.drawRect(margin, y, rightMargin, y + totalRowHeight, strokePaint)
 
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.textSize = 10.5f
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText("MONTHLY OT TOTAL", xSr + (wSr + wName + wDesig + wAccount + wIfsc) / 2f, y + 18f, textPaint)
@@ -2972,6 +2991,7 @@ object PdfGeneratorService {
 
         y += totalRowHeight + 20f
 
+        textPaint.typeface = oswaldBoldFont
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = 11.5f
         canvas.drawText("Total Monthly OT Amount in Words: ${convertNumberToWords(totalOtAmountSum.toLong())}", centerX, y, textPaint)
@@ -2997,8 +3017,8 @@ object PdfGeneratorService {
         fileTag: String? = null
     ): File {
         val pdfDocument = PdfDocument()
-        val tiroFont = getTiroRegularFont(context)
-        val tiroBoldFont = Typeface.create(tiroFont, Typeface.BOLD)
+        val serifFont = getTimesNewRomanSerifFont(context)
+        val oswaldBoldFont = getOswaldBoldFont(context)
         val logoBitmap = getScaledLogoBitmap(context)
 
         val staffRepo = StaffRepository(context)
@@ -3047,7 +3067,7 @@ object PdfGeneratorService {
         val textPaint = Paint().apply {
             isAntiAlias = true
             color = Color.BLACK
-            typeface = tiroFont
+            typeface = serifFont
         }
 
         var y = 25f
@@ -3061,7 +3081,7 @@ object PdfGeneratorService {
         }
 
         textPaint.textAlign = Paint.Align.CENTER
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.color = Color.BLACK
         textPaint.textSize = 17f
         canvas.drawText("VIJAYALAKSHMI VISHWANATH DALVIE COLLEGE", centerX, y + 15f, textPaint)
@@ -3071,7 +3091,7 @@ object PdfGeneratorService {
         canvas.drawText("CONSOLIDATED MONTHLY FOOD ALLOWANCE SUMMARY — ${monthInfo.englishTitle.uppercase(Locale.ROOT)}", centerX, y + 12f, textPaint)
         y += 18f
 
-        textPaint.typeface = tiroFont
+        textPaint.typeface = serifFont
         textPaint.textSize = 10f
         textPaint.color = Color.rgb(80, 80, 80)
         canvas.drawText("Vigilance & Disaster Management Cell · Security Staff Food Allowance Summary", centerX, y + 10f, textPaint)
@@ -3102,7 +3122,7 @@ object PdfGeneratorService {
         val headerHeight = 26f
         canvas.drawRect(margin, y, rightMargin, y + headerHeight, strokePaint)
 
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.textSize = 10f
         textPaint.color = Color.BLACK
 
@@ -3161,7 +3181,7 @@ object PdfGeneratorService {
             val rowHeight = 24f
             canvas.drawRect(margin, y, rightMargin, y + rowHeight, strokePaint)
 
-            textPaint.typeface = tiroFont
+            textPaint.typeface = serifFont
             textPaint.textSize = 9.5f
 
             canvas.drawText("${index + 1}", xSr + wSr / 2f, y + 16f, textPaint)
@@ -3176,10 +3196,10 @@ object PdfGeneratorService {
             canvas.drawText("$foodCount", xDays + wDays / 2f, y + 16f, textPaint)
             canvas.drawText("${foodRate.roundToInt()}", xRate + wRate / 2f, y + 16f, textPaint)
 
-            textPaint.typeface = tiroBoldFont
+            textPaint.typeface = oswaldBoldFont
             canvas.drawText("${formatInrNumber(foodAmt)}", xAmount + wAmount / 2f, y + 16f, textPaint)
 
-            textPaint.typeface = tiroFont
+            textPaint.typeface = serifFont
             textPaint.textSize = 9f
             val paidDateStr = paidDate.orEmpty()
             canvas.drawText(if (isPaid) "PAID ✓" else "UNPAID ⌛", xStatus + wStatus / 2f, y + 16f, textPaint)
@@ -3191,7 +3211,7 @@ object PdfGeneratorService {
         val totalRowHeight = 28f
         canvas.drawRect(margin, y, rightMargin, y + totalRowHeight, strokePaint)
 
-        textPaint.typeface = tiroBoldFont
+        textPaint.typeface = oswaldBoldFont
         textPaint.textSize = 10.5f
         textPaint.textAlign = Paint.Align.CENTER
         canvas.drawText("MONTHLY FOOD ALLOWANCE TOTAL", xSr + (wSr + wName + wDesig + wAccount + wIfsc) / 2f, y + 18f, textPaint)
@@ -3200,6 +3220,7 @@ object PdfGeneratorService {
 
         y += totalRowHeight + 20f
 
+        textPaint.typeface = oswaldBoldFont
         textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = 11.5f
         canvas.drawText("Total Monthly Food Allowance Amount in Words: ${convertNumberToWords(totalFoodAmountSum.toLong())}", centerX, y, textPaint)

@@ -724,30 +724,6 @@ private fun StaffMemberListSection(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    if (member.bankName.isNotBlank()) {
-                                        Text(
-                                            text = "Bank Name: ${member.bankName}",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = accentBlue
-                                        )
-                                    }
-                                    if (member.bankAccountNo.isNotBlank()) {
-                                        Text(
-                                            text = "Bank Acc No: ${member.bankAccountNo}",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = accentBlue
-                                        )
-                                    }
-                                    if (member.ifscCode.isNotBlank()) {
-                                        Text(
-                                            text = "IFSC Code: ${member.ifscCode}",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = accentBlue
-                                        )
-                                    }
                                 }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
