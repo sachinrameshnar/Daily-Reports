@@ -2698,6 +2698,8 @@ object PdfGeneratorService {
 
                 // OT Amount & Paid Date
                 if (row.hasOtAmount) {
+                    val otDateStr = row.otPaidDate?.takeIf { it.isNotBlank() }
+                    val hasOtPaidDate = row.isOtPaid && otDateStr != null
                     val otColor = if (row.isOtPaid) paidGreenColor else unpaidRedColor
                     textPaint.color = otColor
                     drawFittedCenteredText(
@@ -2709,22 +2711,22 @@ object PdfGeneratorService {
                         baseSize = 12.2f,
                         paint = textPaint
                     )
-                    if (row.isOtPaid) {
-                        val dateText = row.otPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
-                        drawFittedCenteredText(
-                            canvas = canvas,
-                            text = dateText,
-                            centerX = xOtDate + wOtDate / 2f,
-                            baselineY = textY,
-                            maxWidth = wOtDate - 8f,
-                            baseSize = 11.8f,
-                            paint = textPaint
-                        )
-                    }
+                    textPaint.color = if (hasOtPaidDate) paidGreenColor else unpaidRedColor
+                    drawFittedCenteredText(
+                        canvas = canvas,
+                        text = if (hasOtPaidDate) otDateStr else "Unpaid",
+                        centerX = xOtDate + wOtDate / 2f,
+                        baselineY = textY,
+                        maxWidth = wOtDate - 8f,
+                        baseSize = 11.8f,
+                        paint = textPaint
+                    )
                 }
 
                 // Food Amount & Paid Date
                 if (row.hasFoodAmount) {
+                    val foodDateStr = row.foodPaidDate?.takeIf { it.isNotBlank() }
+                    val hasFoodPaidDate = row.isFoodPaid && foodDateStr != null
                     val foodColor = if (row.isFoodPaid) paidGreenColor else unpaidRedColor
                     textPaint.color = foodColor
                     drawFittedCenteredText(
@@ -2736,18 +2738,16 @@ object PdfGeneratorService {
                         baseSize = 12.2f,
                         paint = textPaint
                     )
-                    if (row.isFoodPaid) {
-                        val dateText = row.foodPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
-                        drawFittedCenteredText(
-                            canvas = canvas,
-                            text = dateText,
-                            centerX = xFoodDate + wFoodDate / 2f,
-                            baselineY = textY,
-                            maxWidth = wFoodDate - 8f,
-                            baseSize = 11.8f,
-                            paint = textPaint
-                        )
-                    }
+                    textPaint.color = if (hasFoodPaidDate) paidGreenColor else unpaidRedColor
+                    drawFittedCenteredText(
+                        canvas = canvas,
+                        text = if (hasFoodPaidDate) foodDateStr else "Unpaid",
+                        centerX = xFoodDate + wFoodDate / 2f,
+                        baselineY = textY,
+                        maxWidth = wFoodDate - 8f,
+                        baseSize = 11.8f,
+                        paint = textPaint
+                    )
                 }
 
                 curRowTop += rowH

@@ -2003,14 +2003,24 @@ private fun YearlyOtFoodRegisterCard(
                         val foodColor = if (row.isFoodPaid) tableRowTextColorPaid else tableRowTextColorUnpaid
 
                         val otAmtText = if (row.hasOtAmount) "₹${formatYearlyInr(row.otAmount)}" else ""
-                        val otDateText = if (row.hasOtAmount && row.isOtPaid) {
-                            row.otPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
-                        } else ""
+                        val otDateStr = row.otPaidDate?.takeIf { it.isNotBlank() }
+                        val hasOtPaidDate = row.isOtPaid && otDateStr != null
+                        val otDateText = when {
+                            !row.hasOtAmount -> ""
+                            hasOtPaidDate -> otDateStr
+                            else -> "Unpaid"
+                        }
+                        val otDateColor = if (hasOtPaidDate) tableRowTextColorPaid else tableRowTextColorUnpaid
 
                         val foodAmtText = if (row.hasFoodAmount) "₹${formatYearlyInr(row.foodAmount)}" else ""
-                        val foodDateText = if (row.hasFoodAmount && row.isFoodPaid) {
-                            row.foodPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
-                        } else ""
+                        val foodDateStr = row.foodPaidDate?.takeIf { it.isNotBlank() }
+                        val hasFoodPaidDate = row.isFoodPaid && foodDateStr != null
+                        val foodDateText = when {
+                            !row.hasFoodAmount -> ""
+                            hasFoodPaidDate -> foodDateStr
+                            else -> "Unpaid"
+                        }
+                        val foodDateColor = if (hasFoodPaidDate) tableRowTextColorPaid else tableRowTextColorUnpaid
 
                         Row(
                             modifier = Modifier
@@ -2021,9 +2031,9 @@ private fun YearlyOtFoodRegisterCard(
                             RegisterCell(row.srNo.toString(), colSrW, rowBg, srMonthColor, false, 9.5.sp)
                             RegisterCell(row.monthLabel, colMonthW, rowBg, srMonthColor, false, 9.5.sp)
                             RegisterCell(otAmtText, colOtW, rowBg, otColor, false, 9.3.sp)
-                            RegisterCell(otDateText, colOtDateW, rowBg, tableRowTextColorPaid, false, 8.8.sp)
+                            RegisterCell(otDateText, colOtDateW, rowBg, otDateColor, false, 8.8.sp)
                             RegisterCell(foodAmtText, colFoodW, rowBg, foodColor, false, 9.3.sp)
-                            RegisterCell(foodDateText, colFoodDateW, rowBg, tableRowTextColorPaid, false, 8.8.sp)
+                            RegisterCell(foodDateText, colFoodDateW, rowBg, foodDateColor, false, 8.8.sp)
                         }
                     }
 
