@@ -81,11 +81,17 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import com.uom.vvdmc.dr.R
 import com.uom.vvdmc.dr.data.AllowanceRateStore
 import com.uom.vvdmc.dr.data.DateRateOverride
 import com.uom.vvdmc.dr.data.EmployeeNameMapper
@@ -96,11 +102,14 @@ import com.uom.vvdmc.dr.data.YearPeriodType
 import com.uom.vvdmc.dr.model.DailyReport
 import com.uom.vvdmc.dr.model.StaffMember
 import com.uom.vvdmc.dr.pdf.PdfGeneratorService
+import com.uom.vvdmc.dr.ui.theme.DailyReportsTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val ALL_EMPLOYEES_OPTION = "All Employees"
@@ -202,6 +211,8 @@ fun PdfBillsScreen(
     val staffSyncVersion by FirestoreSyncManager.staffSyncVersion.collectAsState()
     val photosSyncVersion by FirestoreSyncManager.photosSyncVersion.collectAsState()
     val holidayLeaveSyncVersion by FirestoreSyncManager.holidayLeaveSyncVersion.collectAsState()
+    val allowancePaidSyncVersion by FirestoreSyncManager.allowancePaidSyncVersion.collectAsState()
+    var yearlyStatusFilter by rememberSaveable { mutableStateOf("ALL") }
     val staffChangesFolderUrl = remember(context) { getStaffChangesFolderUrl(context) }
     val activeStaffList = remember(reports, staffSyncVersion) { staffRepository.getStaffList() }
     val allStaffMembers = remember(reports, staffSyncVersion) { staffRepository.getStaffMembers() }
@@ -249,10 +260,25 @@ fun PdfBillsScreen(
     }
     var employeeDropdownExpanded by remember { mutableStateOf(false) }
 
+    var selectedYearlyEmployee by rememberSaveable(normalizedLockedEmployee) {
+        mutableStateOf(normalizedLockedEmployee ?: ALL_EMPLOYEES_OPTION)
+    }
+    if (normalizedLockedEmployee != null) {
+        selectedYearlyEmployee = normalizedLockedEmployee
+    } else if (selectedYearlyEmployee != ALL_EMPLOYEES_OPTION && selectedYearlyEmployee !in employeeOptions) {
+        selectedYearlyEmployee = ALL_EMPLOYEES_OPTION
+    }
+    var yearlyEmployeeDropdownExpanded by remember { mutableStateOf(false) }
+
     val selectedEmployeeFilter: String? = when {
         normalizedLockedEmployee != null -> normalizedLockedEmployee
         selectedEmployee == ALL_EMPLOYEES_OPTION -> null
         else -> selectedEmployee
+    }
+    val selectedYearlyEmployeeFilter: String? = when {
+        normalizedLockedEmployee != null -> normalizedLockedEmployee
+        selectedYearlyEmployee == ALL_EMPLOYEES_OPTION -> null
+        else -> selectedYearlyEmployee
     }
 
     val monthlyGroups = remember(reports) {
@@ -480,6 +506,33 @@ fun PdfBillsScreen(
                 else -> filteredMonthlyGroups.isNotEmpty()
             }
 
+            val yearlySummariesByYear = remember(
+                section,
+                reports,
+                yearlyReportYears,
+                otRate,
+                foodRate,
+                selectedYearlyEmployeeFilter,
+                allowancePaidSyncVersion,
+                staffSyncVersion,
+                dateRateOverrides
+            ) {
+                if (section == PdfBillSection.YEARLY_ALLOWANCE) {
+                    yearlyReportYears.associateWith { year ->
+                        PdfGeneratorService.buildYearlyPaidSummaries(
+                            context = context,
+                            reports = reports,
+                            year = year,
+                            otRate = otRate,
+                            foodRate = foodRate,
+                            employeeNameFilter = selectedYearlyEmployeeFilter
+                        )
+                    }
+                } else {
+                    emptyMap()
+                }
+            }
+
             if (!hasItemsForSection) {
                 val emptyTitle = if (monthlyGroups.isEmpty()) {
                     "कोणताही अहवाल उपलब्ध नाही"
@@ -537,19 +590,37 @@ fun PdfBillsScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     val showEmployeeSelector = lockedEmployeeName == null &&
-                        (section == PdfBillSection.OT_ALLOWANCE || section == PdfBillSection.FOOD_ALLOWANCE || section == PdfBillSection.HOLIDAY_SPECIAL_LEAVE)
+                        (section == PdfBillSection.OT_ALLOWANCE ||
+                            section == PdfBillSection.FOOD_ALLOWANCE ||
+                            section == PdfBillSection.HOLIDAY_SPECIAL_LEAVE ||
+                            section == PdfBillSection.YEARLY_ALLOWANCE)
                     if (showEmployeeSelector) {
+                        val isYearlyTab = section == PdfBillSection.YEARLY_ALLOWANCE
+                        val selectorEmp = if (isYearlyTab) selectedYearlyEmployee else selectedEmployee
+                        val selectorFilter = if (isYearlyTab) selectedYearlyEmployeeFilter else selectedEmployeeFilter
+                        val selectorExpanded = if (isYearlyTab) yearlyEmployeeDropdownExpanded else employeeDropdownExpanded
                         item(key = "${section.name}_employee_selector") {
                             PdfEmployeeSelectorCard(
-                                selectedEmployee = selectedEmployee,
-                                isCombinedSelected = selectedEmployeeFilter == null,
-                                employeePhoto = selectedEmployeeFilter?.let { findPhotoForEmployee(it) },
+                                selectedEmployee = selectorEmp,
+                                isCombinedSelected = selectorFilter == null,
+                                employeePhoto = selectorFilter?.let { findPhotoForEmployee(it) },
                                 employeeOptions = employeeOptions,
-                                expanded = employeeDropdownExpanded,
-                                onExpandChange = { employeeDropdownExpanded = it },
+                                expanded = selectorExpanded,
+                                onExpandChange = {
+                                    if (isYearlyTab) {
+                                        yearlyEmployeeDropdownExpanded = it
+                                    } else {
+                                        employeeDropdownExpanded = it
+                                    }
+                                },
                                 onSelectEmployee = {
-                                    selectedEmployee = it
-                                    employeeDropdownExpanded = false
+                                    if (isYearlyTab) {
+                                        selectedYearlyEmployee = it
+                                        yearlyEmployeeDropdownExpanded = false
+                                    } else {
+                                        selectedEmployee = it
+                                        employeeDropdownExpanded = false
+                                    }
                                 },
                                 accentBlue = selectorAccentBlue,
                                 labelMuted = labelMuted,
@@ -610,49 +681,156 @@ fun PdfBillsScreen(
                             }
                         }
                     } else if (section == PdfBillSection.YEARLY_ALLOWANCE) {
-                        items(yearlyReportYears, key = { "${section.name}_yearly_$it" }) { year ->
-                            MonthlyPdfBillCard(
-                                monthTitle = "Yearly Report $year",
-                                summaryBadge = if (normalizedLockedEmployee != null) "Paid / Unpaid" else "All Employees",
-                                cardTitle = "Yearly Allowance Paid / Unpaid",
-                                cardSubtitle = if (normalizedLockedEmployee != null) {
-                                    "$normalizedLockedEmployee · OT & Food Register"
-                                } else {
-                                    "All Employees · OT & Food Register"
-                                },
-                                leadingIcon = Icons.Default.Description,
-                                leadingTint = if (isDark) Color(0xFF90CAF9) else Color(0xFF1565C0),
-                                onViewPdf = {
-                                    PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
-                                        context = context,
-                                        reports = reports,
-                                        year = year,
-                                        otRate = otRate,
-                                        foodRate = foodRate,
-                                        employeeNameFilter = normalizedLockedEmployee
-                                    )
-                                },
-                                onSharePdf = {
-                                    PdfGeneratorService.generateAndShareYearlyPaidUnpaidPdf(
-                                        context = context,
-                                        reports = reports,
-                                        year = year,
-                                        otRate = otRate,
-                                        foodRate = foodRate,
-                                        employeeNameFilter = normalizedLockedEmployee
-                                    )
-                                },
-                                onDownloadPdf = {
-                                    PdfGeneratorService.generateAndDownloadYearlyPaidUnpaidPdf(
-                                        context = context,
-                                        reports = reports,
-                                        year = year,
-                                        otRate = otRate,
-                                        foodRate = foodRate,
-                                        employeeNameFilter = normalizedLockedEmployee
+                        yearlyReportYears.forEach { year ->
+                            val yearlySummaries = yearlySummariesByYear[year].orEmpty()
+
+                            val totalPaidAll = yearlySummaries.sumOf { it.paidGrandTotal }
+                            val totalPendingAll = yearlySummaries.sumOf { it.unpaidGrandTotal }
+                            val totalYearlyAll = yearlySummaries.sumOf { it.yearlyGrandTotal }
+                            val pendingEmpCount = yearlySummaries.count { it.unpaidGrandTotal > 0 }
+                            val paidEmpCount = yearlySummaries.count { it.activeMonthsCount > 0 && it.unpaidGrandTotal == 0 }
+
+                            val filteredSummaries = if (yearlySummaries.size > 1 && normalizedLockedEmployee == null) {
+                                when (yearlyStatusFilter) {
+                                    "PENDING" -> yearlySummaries.filter { it.unpaidGrandTotal > 0 }
+                                    "PAID" -> yearlySummaries.filter { it.activeMonthsCount > 0 && it.unpaidGrandTotal == 0 }
+                                    else -> yearlySummaries
+                                }
+                            } else {
+                                yearlySummaries
+                            }
+
+                            item(key = "${section.name}_yearly_header_$year") {
+                                MonthlyPdfBillCard(
+                                    monthTitle = "Yearly Report $year",
+                                    summaryBadge = when {
+                                        normalizedLockedEmployee != null -> if (totalPendingAll > 0) "₹${formatYearlyInr(totalPendingAll)} Pending" else "All Paid"
+                                        selectedYearlyEmployeeFilter != null -> if (totalPendingAll > 0) "₹${formatYearlyInr(totalPendingAll)} Pending" else "All Paid"
+                                        else -> "${yearlySummaries.size} Employees"
+                                    },
+                                    cardTitle = "OT & FOOD $year Register PDF",
+                                    cardSubtitle = when {
+                                        normalizedLockedEmployee != null -> "$normalizedLockedEmployee · Paid / Unpaid Table"
+                                        selectedYearlyEmployeeFilter != null -> "$selectedYearlyEmployeeFilter · Single Page Register"
+                                        else -> "Summary + ${yearlySummaries.size} Individual Employee Sheets"
+                                    },
+                                    leadingIcon = Icons.Default.Description,
+                                    leadingTint = if (isDark) Color(0xFF90CAF9) else Color(0xFF1565C0),
+                                    onViewPdf = {
+                                        PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                                            context = context,
+                                            reports = reports,
+                                            year = year,
+                                            otRate = otRate,
+                                            foodRate = foodRate,
+                                            employeeNameFilter = selectedYearlyEmployeeFilter
+                                        )
+                                    },
+                                    onSharePdf = {
+                                        PdfGeneratorService.generateAndShareYearlyPaidUnpaidPdf(
+                                            context = context,
+                                            reports = reports,
+                                            year = year,
+                                            otRate = otRate,
+                                            foodRate = foodRate,
+                                            employeeNameFilter = selectedYearlyEmployeeFilter
+                                        )
+                                    },
+                                    onDownloadPdf = {
+                                        PdfGeneratorService.generateAndDownloadYearlyPaidUnpaidPdf(
+                                            context = context,
+                                            reports = reports,
+                                            year = year,
+                                            otRate = otRate,
+                                            foodRate = foodRate,
+                                            employeeNameFilter = selectedYearlyEmployeeFilter
+                                        )
+                                    }
+                                )
+                            }
+
+                            if (normalizedLockedEmployee == null && yearlySummaries.size > 1) {
+                                item(key = "${section.name}_yearly_admin_overview_$year") {
+                                    YearlyAdminOverviewBar(
+                                        totalPaid = totalPaidAll,
+                                        totalPending = totalPendingAll,
+                                        totalYearly = totalYearlyAll,
+                                        allCount = yearlySummaries.size,
+                                        pendingCount = pendingEmpCount,
+                                        paidCount = paidEmpCount,
+                                        selectedFilter = yearlyStatusFilter,
+                                        onSelectFilter = { yearlyStatusFilter = it }
                                     )
                                 }
-                            )
+                            }
+
+                            if (filteredSummaries.isEmpty()) {
+                                item(key = "${section.name}_yearly_empty_filter_$year") {
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(16.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        border = BorderStroke(1.dp, cardBorderColor)
+                                    ) {
+                                        Text(
+                                            text = if (yearlyStatusFilter == "PENDING") {
+                                                "सर्व कर्मचाऱ्यांचे भत्ते पूर्ण भरले आहेत! कोणतीही थकबाकी नाही."
+                                            } else {
+                                                "सध्या या फिल्टरसाठी कोणतेही कर्मचारी उपलब्ध नाहीत."
+                                            },
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(20.dp)
+                                        )
+                                    }
+                                }
+                            } else {
+                                items(
+                                    items = filteredSummaries,
+                                    key = { "${section.name}_yearly_card_${year}_${it.employeeRawName}" }
+                                ) { empSummary ->
+                                    val isSingleOrSmallList = filteredSummaries.size <= 5 || normalizedLockedEmployee != null
+                                    YearlyOtFoodRegisterCard(
+                                        summary = empSummary,
+                                        initiallyExpanded = isSingleOrSmallList,
+                                        showCollapsibleHeader = normalizedLockedEmployee == null && yearlySummaries.size > 1,
+                                        onViewPdf = {
+                                            PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                                                context = context,
+                                                reports = reports,
+                                                year = year,
+                                                otRate = otRate,
+                                                foodRate = foodRate,
+                                                employeeNameFilter = empSummary.employeeRawName
+                                            )
+                                        },
+                                        onSharePdf = {
+                                            PdfGeneratorService.generateAndShareYearlyPaidUnpaidPdf(
+                                                context = context,
+                                                reports = reports,
+                                                year = year,
+                                                otRate = otRate,
+                                                foodRate = foodRate,
+                                                employeeNameFilter = empSummary.employeeRawName
+                                            )
+                                        },
+                                        onDownloadPdf = {
+                                            PdfGeneratorService.generateAndDownloadYearlyPaidUnpaidPdf(
+                                                context = context,
+                                                reports = reports,
+                                                year = year,
+                                                otRate = otRate,
+                                                foodRate = foodRate,
+                                                employeeNameFilter = empSummary.employeeRawName
+                                            )
+                                        }
+                                    )
+                                }
+                            }
                         }
                     } else if (section == PdfBillSection.STAFF_CHANGES) {
                         val currentStaffChangesYear = selectedHolidayYearKey.ifBlank { "2026" }
@@ -1491,5 +1669,714 @@ private fun parseMonthSortInfo(dateStr: String): MonthSortInfo {
             englishTitle = "November 2026",
             marathiTitle = "नोव्हेंबर 2026"
         )
+    }
+}
+
+private val RegisterTitleRed = Color(0xFFE60000)
+private val RegisterHeaderBlue = Color(0xFF0B4F8C)
+private val RegisterBlushBg = Color(0xFFF6D0D2)
+private val RegisterBorderRose = Color(0xFFE8B7BA)
+private val RegisterAltRowBg = Color(0xFFF2F2F2)
+private val RegisterPaidGreen = Color(0xFF2E7D32)
+private val RegisterPaidSoftBg = Color(0xFFE8F5E9)
+private val RegisterUnpaidRed = Color(0xFFE10000)
+private val RegisterUnpaidSoftBg = Color(0xFFFFEBEE)
+private val RegisterYellowBg = Color(0xFFFFFF00)
+private val RegisterYearlyBlueBg = Color(0xFFE3F2FD)
+
+private val RegisterSerifFamily = FontFamily(
+    Font(R.font.times_new_roman_serif, FontWeight.Normal),
+    Font(R.font.times_new_roman_serif, FontWeight.Bold)
+)
+
+private fun formatYearlyInr(amount: Int): String {
+    return NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IN")).format(amount)
+}
+
+@Composable
+private fun YearlyAdminOverviewBar(
+    totalPaid: Int,
+    totalPending: Int,
+    totalYearly: Int,
+    allCount: Int,
+    pendingCount: Int,
+    paidCount: Int,
+    selectedFilter: String,
+    onSelectFilter: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val isDark = isAppDarkTheme()
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                YearlySummaryStatPill(
+                    label = "Total Paid",
+                    value = "₹${formatYearlyInr(totalPaid)}",
+                    bgColor = if (isDark) Color(0xFF143521) else RegisterPaidSoftBg,
+                    valueColor = if (isDark) Color(0xFF81C784) else RegisterPaidGreen,
+                    modifier = Modifier.weight(1f)
+                )
+                YearlySummaryStatPill(
+                    label = "Total Pending",
+                    value = "₹${formatYearlyInr(totalPending)}",
+                    bgColor = if (totalPending > 0) {
+                        if (isDark) Color(0xFF44181A) else RegisterUnpaidSoftBg
+                    } else {
+                        if (isDark) Color(0xFF143521) else RegisterPaidSoftBg
+                    },
+                    valueColor = if (totalPending > 0) {
+                        if (isDark) Color(0xFFEF9A9A) else RegisterUnpaidRed
+                    } else {
+                        if (isDark) Color(0xFF81C784) else RegisterPaidGreen
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                YearlySummaryStatPill(
+                    label = "Yearly Total",
+                    value = "₹${formatYearlyInr(totalYearly)}",
+                    bgColor = if (isDark) Color(0xFF112D46) else RegisterYearlyBlueBg,
+                    valueColor = if (isDark) Color(0xFF90CAF9) else RegisterHeaderBlue,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val filterItems = listOf(
+                    Triple("ALL", "All ($allCount)", if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)),
+                    Triple("PENDING", "Pending ($pendingCount)", RegisterUnpaidRed),
+                    Triple("PAID", "Paid ($paidCount)", RegisterPaidGreen)
+                )
+                filterItems.forEach { (key, label, activeColor) ->
+                    val isSelected = selectedFilter == key
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onSelectFilter(key)
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) {
+                            activeColor
+                        } else if (isDark) {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        } else {
+                            Color(0xFFECEFF4)
+                        }
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 7.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun YearlySummaryStatPill(
+    label: String,
+    value: String,
+    bgColor: Color,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                text = value,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = valueColor,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun YearlyOtFoodRegisterCard(
+    summary: PdfGeneratorService.EmployeeYearlyPaidSummary,
+    initiallyExpanded: Boolean,
+    showCollapsibleHeader: Boolean,
+    onViewPdf: () -> Unit,
+    onSharePdf: () -> Unit,
+    onDownloadPdf: () -> Unit
+) {
+    val context = LocalContext.current
+    val isDark = isAppDarkTheme()
+    var expanded by rememberSaveable(summary.employeeRawName, summary.year) {
+        mutableStateOf(initiallyExpanded)
+    }
+
+    val colSrW = 0.68f
+    val colMonthW = 1.42f
+    val colOtW = 1.25f
+    val colOtDateW = 1.78f
+    val colFoodW = 1.22f
+    val colFoodDateW = 1.78f
+    val borderThickness = 1.dp
+
+    val tableRowTextColorPaid = RegisterPaidGreen
+    val tableRowTextColorUnpaid = RegisterUnpaidRed
+    val buttonBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, RegisterBorderRose)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // Optional collapsible header bar for Admin multi-employee view
+            if (showCollapsibleHeader) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            AppHaptics.trigger(context)
+                            expanded = !expanded
+                        }
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (summary.unpaidGrandTotal > 0) RegisterUnpaidSoftBg else RegisterPaidSoftBg
+                    ) {
+                        Text(
+                            text = when {
+                                summary.activeMonthsCount == 0 -> "No Duties"
+                                summary.unpaidGrandTotal == 0 -> "All Paid (${summary.fullyPaidMonthsCount}/${summary.activeMonthsCount})"
+                                else -> "Pending: ₹${formatYearlyInr(summary.unpaidGrandTotal)}"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (summary.unpaidGrandTotal > 0) RegisterUnpaidRed else RegisterPaidGreen,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (expanded) "Hide Table" else "Show Table",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = RegisterHeaderBlue
+                        )
+                        Icon(
+                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = RegisterHeaderBlue,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            // Red Centered Bold Title: "OT & FOOD 2026"
+            Text(
+                text = "OT & FOOD ${summary.year}",
+                fontFamily = RegisterSerifFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                color = RegisterTitleRed,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+            )
+
+            // Left-aligned Blue Bold Name: "NAME:   RAJENDRA DATTARAM BAVAKAR"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "NAME:",
+                    fontFamily = RegisterSerifFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    color = RegisterHeaderBlue
+                )
+                Text(
+                    text = summary.displayNameUpper,
+                    fontFamily = RegisterSerifFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    color = RegisterHeaderBlue,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (expanded) {
+                // Exact Image-Style 6-Column Bordered Table
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(RegisterBorderRose)
+                        .padding(borderThickness),
+                    verticalArrangement = Arrangement.spacedBy(borderThickness)
+                ) {
+                    // Header Row
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(borderThickness)
+                    ) {
+                        RegisterCell("Sr. No.", colSrW, RegisterBlushBg, RegisterHeaderBlue, true, 9.sp)
+                        RegisterCell("Month", colMonthW, RegisterBlushBg, RegisterHeaderBlue, true, 9.5.sp)
+                        RegisterCell("OT", colOtW, RegisterBlushBg, RegisterHeaderBlue, true, 9.5.sp)
+                        RegisterCell("Paid Date", colOtDateW, RegisterBlushBg, RegisterHeaderBlue, true, 9.sp)
+                        RegisterCell("Food", colFoodW, RegisterBlushBg, RegisterHeaderBlue, true, 9.5.sp)
+                        RegisterCell("Paid Date", colFoodDateW, RegisterBlushBg, RegisterHeaderBlue, true, 9.sp)
+                    }
+
+                    // 12 Month Rows (Jan..Dec)
+                    summary.rows.forEachIndexed { idx, row ->
+                        val rowBg = if (idx % 2 == 1) RegisterAltRowBg else Color.White
+                        val srMonthColor = if (row.isMonthGreen) tableRowTextColorPaid else tableRowTextColorUnpaid
+                        val otColor = if (row.isOtPaid) tableRowTextColorPaid else tableRowTextColorUnpaid
+                        val foodColor = if (row.isFoodPaid) tableRowTextColorPaid else tableRowTextColorUnpaid
+
+                        val otAmtText = if (row.hasOtAmount) "₹${formatYearlyInr(row.otAmount)}" else ""
+                        val otDateText = if (row.hasOtAmount && row.isOtPaid) {
+                            row.otPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
+                        } else ""
+
+                        val foodAmtText = if (row.hasFoodAmount) "₹${formatYearlyInr(row.foodAmount)}" else ""
+                        val foodDateText = if (row.hasFoodAmount && row.isFoodPaid) {
+                            row.foodPaidDate?.takeIf { it.isNotBlank() } ?: "Paid"
+                        } else ""
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(borderThickness)
+                        ) {
+                            RegisterCell(row.srNo.toString(), colSrW, rowBg, srMonthColor, false, 9.5.sp)
+                            RegisterCell(row.monthLabel, colMonthW, rowBg, srMonthColor, false, 9.5.sp)
+                            RegisterCell(otAmtText, colOtW, rowBg, otColor, false, 9.3.sp)
+                            RegisterCell(otDateText, colOtDateW, rowBg, tableRowTextColorPaid, false, 8.8.sp)
+                            RegisterCell(foodAmtText, colFoodW, rowBg, foodColor, false, 9.3.sp)
+                            RegisterCell(foodDateText, colFoodDateW, rowBg, tableRowTextColorPaid, false, 8.8.sp)
+                        }
+                    }
+
+                    // Total Footer (Exact match to image: "Total :" spans 2 rows left, Pending OT/Food top right, Yellow Grand Pending bottom right)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.spacedBy(borderThickness)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(colSrW + colMonthW)
+                                .fillMaxHeight()
+                                .background(RegisterBlushBg)
+                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Total :",
+                                fontFamily = RegisterSerifFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.5.sp,
+                                color = RegisterHeaderBlue,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(colOtW + colOtDateW + colFoodW + colFoodDateW),
+                            verticalArrangement = Arrangement.spacedBy(borderThickness)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(borderThickness)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(colOtW + colOtDateW)
+                                        .background(RegisterBlushBg)
+                                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "₹${formatYearlyInr(summary.unpaidOtTotal)}",
+                                        fontFamily = RegisterSerifFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.8.sp,
+                                        color = if (summary.unpaidOtTotal > 0) RegisterHeaderBlue else RegisterPaidGreen,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(colFoodW + colFoodDateW)
+                                        .background(RegisterBlushBg)
+                                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "₹${formatYearlyInr(summary.unpaidFoodTotal)}",
+                                        fontFamily = RegisterSerifFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.8.sp,
+                                        color = if (summary.unpaidFoodTotal > 0) RegisterHeaderBlue else RegisterPaidGreen,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            val hasPending = summary.unpaidGrandTotal > 0
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(if (hasPending) RegisterYellowBg else RegisterPaidSoftBg)
+                                    .padding(vertical = 7.dp, horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (hasPending) {
+                                        "₹${formatYearlyInr(summary.unpaidGrandTotal)}"
+                                    } else {
+                                        "₹0  (All Paid)"
+                                    },
+                                    fontFamily = RegisterSerifFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = if (hasPending) RegisterUnpaidRed else RegisterPaidGreen,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact Paid / Pending / Yearly Total Strip inside each card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = RegisterPaidSoftBg
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 5.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Paid", fontSize = 9.sp, color = Color(0xFF4B5563), fontWeight = FontWeight.Medium)
+                        Text(
+                            "₹${formatYearlyInr(summary.paidGrandTotal)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = RegisterPaidGreen,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (summary.unpaidGrandTotal > 0) RegisterUnpaidSoftBg else RegisterPaidSoftBg
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 5.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Pending", fontSize = 9.sp, color = Color(0xFF4B5563), fontWeight = FontWeight.Medium)
+                        Text(
+                            "₹${formatYearlyInr(summary.unpaidGrandTotal)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (summary.unpaidGrandTotal > 0) RegisterUnpaidRed else RegisterPaidGreen,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(8.dp),
+                    color = RegisterYearlyBlueBg
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 5.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Yearly Total", fontSize = 9.sp, color = Color(0xFF4B5563), fontWeight = FontWeight.Medium)
+                        Text(
+                            "₹${formatYearlyInr(summary.yearlyGrandTotal)}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = RegisterHeaderBlue,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
+            // Legend + quick per-employee PDF buttons
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(RegisterPaidGreen)
+                        )
+                        Text("Paid", fontSize = 9.5.sp, color = RegisterPaidGreen, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(RegisterUnpaidRed)
+                        )
+                        Text("Unpaid", fontSize = 9.5.sp, color = RegisterUnpaidRed, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            onViewPdf()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = buttonBg, contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Visibility,
+                            contentDescription = "View PDF",
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("PDF", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onSharePdf()
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFF1F5F9)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share PDF",
+                                tint = RegisterHeaderBlue,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onDownloadPdf()
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFF1F5F9)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = "Download PDF",
+                                tint = RegisterHeaderBlue,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.RegisterCell(
+    text: String,
+    weight: Float,
+    bgColor: Color,
+    textColor: Color,
+    bold: Boolean,
+    fontSize: androidx.compose.ui.unit.TextUnit
+) {
+    Box(
+        modifier = Modifier
+            .weight(weight)
+            .fillMaxHeight()
+            .background(bgColor)
+            .padding(horizontal = 2.dp, vertical = 5.5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontFamily = RegisterSerifFamily,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            fontSize = fontSize,
+            color = textColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
+    }
+}
+
+@Preview(name = "Yearly OT & FOOD Register", showBackground = true, widthDp = 380)
+@Composable
+private fun YearlyOtFoodRegisterCardPreview() {
+    val sampleRows = listOf(
+        PdfGeneratorService.YearlyMonthAllowanceRow(1, "01-2026", "Jan 2026", 2560, true, "02/04/2026", 1120, true, "06/04/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(2, "02-2026", "Feb 2026", 8000, true, "18/05/2026", 3500, true, "13/05/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(3, "03-2026", "Mar 2026", 5760, true, "25/06/2026", 2520, true, "06/07/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(4, "04-2026", "Apr 2026", 2240, true, "22/08/2026", 980, true, "25/08/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(5, "05-2026", "May 2026", 8000, true, "22/09/2026", 3500, true, "22/09/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(6, "06-2026", "Jun 2026", 5120, true, "22/09/2026", 2240, true, "09/09/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(7, "07-2026", "Jul 2026", 2240, true, "22/10/2026", 980, true, "22/10/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(8, "08-2026", "Aug 2026", 8320, true, "06/11/2026", 3640, true, "07/11/2026"),
+        PdfGeneratorService.YearlyMonthAllowanceRow(9, "09-2026", "Sep 2026", 5760, true, "10/12/2026", 2520, false, null),
+        PdfGeneratorService.YearlyMonthAllowanceRow(10, "10-2026", "Oct 2026", 2560, false, null, 1600, false, null),
+        PdfGeneratorService.YearlyMonthAllowanceRow(11, "11-2026", "Nov 2026", 0, false, null, 0, false, null),
+        PdfGeneratorService.YearlyMonthAllowanceRow(12, "12-2026", "Dec 2026", 0, false, null, 0, false, null)
+    )
+    val sampleSummary = PdfGeneratorService.EmployeeYearlyPaidSummary(
+        employeeRawName = "Mr. Rajendra Dattaram Bavkar",
+        employeeDisplayName = "Mr. Rajendra Dattaram Bavkar",
+        displayNameUpper = "RAJENDRA DATTARAM BAVAKAR",
+        year = 2026,
+        rows = sampleRows,
+        unpaidOtTotal = 2560,
+        unpaidFoodTotal = 4120,
+        unpaidGrandTotal = 6680,
+        paidOtTotal = 48000,
+        paidFoodTotal = 18480,
+        paidGrandTotal = 66480,
+        yearlyOtTotal = 50560,
+        yearlyFoodTotal = 22600,
+        yearlyGrandTotal = 73160,
+        activeMonthsCount = 10,
+        fullyPaidMonthsCount = 8
+    )
+    DailyReportsTheme {
+        Box(modifier = Modifier.padding(12.dp)) {
+            YearlyOtFoodRegisterCard(
+                summary = sampleSummary,
+                initiallyExpanded = true,
+                showCollapsibleHeader = false,
+                onViewPdf = {},
+                onSharePdf = {},
+                onDownloadPdf = {}
+            )
+        }
     }
 }
