@@ -493,25 +493,6 @@ object PublicHolidayLeaveStore {
         }
 
         val outcome = synchronized(lock) {
-            // Check duplicate with other Public Holiday availed dates for this employee & year
-            val currentPhMap = getHolidayAvailedDatesMap(appContext, yearKey, employeeId)
-            val dupPh = currentPhMap.entries.firstOrNull { (hid, d) -> hid != holidayId && d == normDate }
-            if (dupPh != null) {
-                return@synchronized Result.failure<Unit>(
-                    IllegalArgumentException("ही तारीख ($normDate) आधीच दुसऱ्या Public Holiday रजेसाठी नोंदवली आहे.")
-                )
-            }
-            // Check duplicate with Special Leave dates for this employee & year
-            val currentSpecialMap = getSpecialLeaveDatesMapLocked(appContext, yearKey, employeeId)
-            val dupSpecialSlot = currentSpecialMap.entries.firstOrNull { it.value == normDate }?.key
-            if (dupSpecialSlot != null) {
-                return@synchronized Result.failure<Unit>(
-                    IllegalArgumentException(
-                        "ही तारीख ($normDate) आधीच Special Leave ${String.format(Locale.US, "%02d", dupSpecialSlot)} मध्ये नोंदवलेली आहे."
-                    )
-                )
-            }
-
             val root = readJsonObject(appContext, KEY_PH_AVAILED_BY_YEAR_EMP)
             val compositeKey = "$yearKey|$employeeId"
             val empObj = root.optJSONObject(compositeKey) ?: JSONObject()
