@@ -7,6 +7,16 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -48,6 +58,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -73,9 +84,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -600,66 +614,80 @@ fun AllowanceScreen(
             val unpaidBg = if (isDark) Color(0xFF3A2512) else Color(0xFFFFF1DF)
             val unpaidText = if (isDark) Color(0xFFFFB74D) else Color(0xFFD96408)
 
-            HorizontalPager(
-                state = heroPagerState,
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                pageSpacing = 12.dp
-            ) { pageIndex ->
-                val isYearlyPage = pageIndex == 1
-                val headerTitle = if (isYearlyPage) {
-                    "YEARLY ALLOWANCE EARNED ($selectedYear)"
-                } else {
-                    "MONTHLY ALLOWANCE EARNED"
-                }
-                val displayTotal = if (isYearlyPage) yearlyStats.totalAmount else totalEmployeeAmount
-                val displayPaidAmount = if (isYearlyPage) yearlyStats.paidAmount else paidAmount
-                val displayUnpaidAmount = if (isYearlyPage) yearlyStats.unpaidAmount else unpaidAmount
-                val displayPaidCount = if (isYearlyPage) yearlyStats.paidBillsCount else paidItems.size
-                val displayUnpaidCount = if (isYearlyPage) yearlyStats.unpaidBillsCount else unpaidItems.size
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                HorizontalPager(
+                    state = heroPagerState,
+                    modifier = Modifier.fillMaxWidth(),
+                    pageSpacing = 12.dp
+                ) { pageIndex ->
+                    val isYearlyPage = pageIndex == 1
+                    val headerTitle = if (isYearlyPage) {
+                        "YEARLY ALLOWANCE EARNED ($selectedYear)"
+                    } else {
+                        "MONTHLY ALLOWANCE EARNED"
+                    }
+                    val displayTotal = if (isYearlyPage) yearlyStats.totalAmount else totalEmployeeAmount
+                    val displayPaidAmount = if (isYearlyPage) yearlyStats.paidAmount else paidAmount
+                    val displayUnpaidAmount = if (isYearlyPage) yearlyStats.unpaidAmount else unpaidAmount
+                    val displayPaidCount = if (isYearlyPage) yearlyStats.paidBillsCount else paidItems.size
+                    val displayUnpaidCount = if (isYearlyPage) yearlyStats.unpaidBillsCount else unpaidItems.size
 
-                AllowanceHeroSummaryCard(
-                    headerTitle = headerTitle,
-                    totalAmount = displayTotal,
-                    paidAmount = displayPaidAmount,
-                    unpaidAmount = displayUnpaidAmount,
-                    paidCount = displayPaidCount,
-                    unpaidCount = displayUnpaidCount,
-                    countUnit = countUnit,
-                    activePage = pageIndex,
+                    AllowanceHeroSummaryCard(
+                        headerTitle = headerTitle,
+                        totalAmount = displayTotal,
+                        paidAmount = displayPaidAmount,
+                        unpaidAmount = displayUnpaidAmount,
+                        paidCount = displayPaidCount,
+                        unpaidCount = displayUnpaidCount,
+                        countUnit = countUnit,
+                        onCardClick = {
+                            AppHaptics.trigger(context)
+                            if (isYearlyPage) {
+                                PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                                    context = context,
+                                    reports = reports,
+                                    year = selectedYear,
+                                    otRate = otRate,
+                                    foodRate = foodRate,
+                                    employeeNameFilter = normalizedLockedEmployee
+                                )
+                            } else {
+                                val targetMonthReports = monthReports.ifEmpty { reports }
+                                PdfGeneratorService.generateAndOpenOtAllowancePdf(
+                                    context = context,
+                                    reports = targetMonthReports,
+                                    otRate = otRate,
+                                    employeeName = normalizedLockedEmployee
+                                )
+                            }
+                        },
+                        heroGradient = heroGradient,
+                        heroBorder = heroBorder,
+                        accentBlue = accentBlue,
+                        labelMuted = labelMuted,
+                        paidBg = paidBg,
+                        paidText = paidText,
+                        unpaidBg = unpaidBg,
+                        unpaidText = unpaidText
+                    )
+                }
+
+                HeroPagerIndicatorDots(
+                    pageCount = heroPagerState.pageCount,
+                    currentPage = heroPagerState.currentPage,
+                    labels = listOf("Monthly", "Yearly"),
+                    activeColor = accentBlue,
+                    inactiveColor = labelMuted.copy(alpha = 0.30f),
+                    labelMuted = labelMuted,
                     onSelectPage = { targetPage ->
+                        AppHaptics.trigger(context)
                         coroutineScope.launch {
                             heroPagerState.animateScrollToPage(targetPage)
                         }
-                    },
-                    onCardClick = {
-                        AppHaptics.trigger(context)
-                        if (isYearlyPage) {
-                            PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
-                                context = context,
-                                reports = reports,
-                                year = selectedYear,
-                                otRate = otRate,
-                                foodRate = foodRate,
-                                employeeNameFilter = normalizedLockedEmployee
-                            )
-                        } else {
-                            val targetMonthReports = monthReports.ifEmpty { reports }
-                            PdfGeneratorService.generateAndOpenOtAllowancePdf(
-                                context = context,
-                                reports = targetMonthReports,
-                                otRate = otRate,
-                                employeeName = normalizedLockedEmployee
-                            )
-                        }
-                    },
-                    heroGradient = heroGradient,
-                    heroBorder = heroBorder,
-                    accentBlue = accentBlue,
-                    labelMuted = labelMuted,
-                    paidBg = paidBg,
-                    paidText = paidText,
-                    unpaidBg = unpaidBg,
-                    unpaidText = unpaidText
+                    }
                 )
             }
 
@@ -1435,6 +1463,75 @@ private data class YearlyAllowanceStats(
 )
 
 @Composable
+private fun HeroPagerIndicatorDots(
+    pageCount: Int,
+    currentPage: Int,
+    labels: List<String>,
+    activeColor: Color,
+    inactiveColor: Color,
+    labelMuted: Color,
+    onSelectPage: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val activeLabel = labels.getOrElse(currentPage) { "" }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .clickable {
+                    onSelectPage(if (currentPage == 0) 1 else 0)
+                }
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            repeat(pageCount) { index ->
+                val isSelected = index == currentPage
+                val dotWidth by animateDpAsState(
+                    targetValue = if (isSelected) 20.dp else 6.dp,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    label = "hero_indicator_width_$index"
+                )
+                val dotColor by animateColorAsState(
+                    targetValue = if (isSelected) activeColor else inactiveColor,
+                    animationSpec = tween(durationMillis = 260),
+                    label = "hero_indicator_color_$index"
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = dotWidth, height = 6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(dotColor)
+                )
+            }
+            if (activeLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.width(2.dp))
+                AnimatedContent(
+                    targetState = activeLabel,
+                    transitionSpec = {
+                        fadeIn(tween(200)) togetherWith fadeOut(tween(150))
+                    },
+                    label = "hero_indicator_label"
+                ) { label ->
+                    Text(
+                        text = "$label • Swipe",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = labelMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AllowanceHeroSummaryCard(
     headerTitle: String,
     totalAmount: Int,
@@ -1443,8 +1540,6 @@ private fun AllowanceHeroSummaryCard(
     paidCount: Int,
     unpaidCount: Int,
     countUnit: String,
-    activePage: Int,
-    onSelectPage: (Int) -> Unit,
     onCardClick: (() -> Unit)? = null,
     heroGradient: Brush,
     heroBorder: Color,
@@ -1455,7 +1550,35 @@ private fun AllowanceHeroSummaryCard(
     unpaidBg: Color,
     unpaidText: Color
 ) {
-    val context = LocalContext.current
+    val animatedTotalAmount by animateIntAsState(
+        targetValue = totalAmount,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "allowance_total_amount"
+    )
+    val animatedPaidAmount by animateIntAsState(
+        targetValue = paidAmount,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "allowance_paid_amount"
+    )
+    val animatedUnpaidAmount by animateIntAsState(
+        targetValue = unpaidAmount,
+        animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+        label = "allowance_unpaid_amount"
+    )
+    val targetPaidFraction = if (totalAmount > 0) {
+        (paidAmount.toFloat() / totalAmount.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val animatedPaidFraction by animateFloatAsState(
+        targetValue = targetPaidFraction,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "allowance_paid_fraction"
+    )
+    val paidPercent = (animatedPaidFraction * 100f).roundToInt().coerceIn(0, 100)
+    val pendingPercent = (100 - paidPercent).coerceIn(0, 100)
+    val tabularStyle = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+
     Card(
         modifier = if (onCardClick != null) {
             Modifier.fillMaxWidth().clickable { onCardClick() }
@@ -1492,81 +1615,60 @@ private fun AllowanceHeroSummaryCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .weight(1f)
-                            .padding(end = 6.dp)
+                            .padding(end = 8.dp)
                     )
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (onCardClick != null) {
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { onCardClick() },
-                                shape = RoundedCornerShape(8.dp),
-                                color = accentBlue.copy(alpha = 0.15f)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PictureAsPdf,
-                                        contentDescription = null,
-                                        tint = accentBlue,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = "PDF Summary",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accentBlue
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    if (onCardClick != null) {
+                        Surface(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    AppHaptics.trigger(context)
-                                    onSelectPage(if (activePage == 0) 1 else 0)
-                                }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onCardClick() },
+                            shape = RoundedCornerShape(8.dp),
+                            color = accentBlue.copy(alpha = 0.15f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (activePage == 0) accentBlue else labelMuted.copy(alpha = 0.35f))
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(if (activePage == 1) accentBlue else labelMuted.copy(alpha = 0.35f))
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureAsPdf,
+                                    contentDescription = null,
+                                    tint = accentBlue,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "PDF Summary",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentBlue
+                                )
+                            }
                         }
                     }
                 }
 
                 Text(
-                    text = "₹${formatInr(totalAmount)}.00",
+                    text = "₹${formatInr(animatedTotalAmount)}.00",
                     fontSize = 27.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = accentBlue
+                    color = accentBlue,
+                    style = tabularStyle
                 )
 
-                Text(
-                    text = numberToIndianRupeesWords(totalAmount),
-                    fontSize = 12.sp,
-                    color = labelMuted
-                )
+                AnimatedContent(
+                    targetState = numberToIndianRupeesWords(totalAmount),
+                    transitionSpec = {
+                        fadeIn(tween(240)) togetherWith fadeOut(tween(180))
+                    },
+                    label = "allowance_total_words"
+                ) { words ->
+                    Text(
+                        text = words,
+                        fontSize = 12.sp,
+                        color = labelMuted
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(2.dp))
 
@@ -1591,10 +1693,11 @@ private fun AllowanceHeroSummaryCard(
                                 color = paidText
                             )
                             Text(
-                                text = "₹${formatInr(paidAmount)}",
+                                text = "₹${formatInr(animatedPaidAmount)}",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = paidText
+                                color = paidText,
+                                style = tabularStyle
                             )
                             Text(
                                 text = "$paidCount $countUnit",
@@ -1621,15 +1724,80 @@ private fun AllowanceHeroSummaryCard(
                                 color = unpaidText
                             )
                             Text(
-                                text = "₹${formatInr(unpaidAmount)}",
+                                text = "₹${formatInr(animatedUnpaidAmount)}",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = unpaidText
+                                color = unpaidText,
+                                style = tabularStyle
                             )
                             Text(
                                 text = "$unpaidCount $countUnit",
                                 fontSize = 11.5.sp,
                                 color = unpaidText
+                            )
+                        }
+                    }
+                }
+
+                // Animated Paid vs Unpaid Progress Bar
+                Spacer(modifier = Modifier.height(4.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Paid vs Unpaid",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = labelMuted
+                        )
+                        Text(
+                            text = buildAnnotatedString {
+                                if (totalAmount <= 0) {
+                                    withStyle(SpanStyle(color = labelMuted, fontWeight = FontWeight.Medium)) {
+                                        append("0% Paid")
+                                    }
+                                } else {
+                                    withStyle(SpanStyle(color = paidText, fontWeight = FontWeight.Bold)) {
+                                        append("$paidPercent% Paid")
+                                    }
+                                    if (pendingPercent > 0) {
+                                        withStyle(SpanStyle(color = labelMuted)) {
+                                            append("  •  ")
+                                        }
+                                        withStyle(SpanStyle(color = unpaidText, fontWeight = FontWeight.Bold)) {
+                                            append("$pendingPercent% Pending")
+                                        }
+                                    }
+                                }
+                            },
+                            fontSize = 11.sp,
+                            style = tabularStyle
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(7.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (totalAmount > 0) unpaidText.copy(alpha = 0.28f)
+                                else labelMuted.copy(alpha = 0.16f)
+                            )
+                    ) {
+                        if (animatedPaidFraction > 0.002f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(animatedPaidFraction)
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(paidText)
                             )
                         }
                     }
