@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -417,64 +419,93 @@ fun PdfBillsScreen(
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
         )
 
-        // Independent Rounded Tiles (Daily Report | OT Allowance | Food Allowance | [Holiday & Leave] | Yearly Paid)
-        val hasFiveTiles = visibleSections.size > 4
-        Row(
+        // Clean 2x3 Category Tile Grid (readable on compact phones, all 6 options visible at once)
+        val tileColumns = 3
+        val sectionRows = remember(visibleSections) { visibleSections.chunked(tileColumns) }
+        val selectedTileBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
+        val unselectedTileBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+        val unselectedBorderColor = if (isDark) {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        } else {
+            Color(0xFFE2E8F0)
+        }
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .padding(
-                    horizontal = if (hasFiveTiles) 12.dp else 16.dp,
-                    vertical = 12.dp
-                ),
-            horizontalArrangement = Arrangement.spacedBy(if (hasFiveTiles) 6.dp else 8.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            visibleSections.forEachIndexed { index, section ->
-                val isSelected = pagerState.currentPage == index
-                val selectedTileBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
-                val unselectedTileBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFECEFF4)
-                val contentColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
-
-                Surface(
+            sectionRows.forEachIndexed { rowIndex, rowItems ->
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            AppHaptics.trigger(context)
-                            coroutineScope.launch {
-                                pagerState.animateScrollToPage(index)
-                            }
-                        },
-                    shape = RoundedCornerShape(16.dp),
-                    color = if (isSelected) selectedTileBg else unselectedTileBg
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(
-                                vertical = 10.dp,
-                                horizontal = if (hasFiveTiles) 3.dp else 4.dp
-                            ),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)
-                    ) {
-                        Icon(
-                            imageVector = section.icon,
-                            contentDescription = section.title,
-                            tint = contentColor,
-                            modifier = Modifier.size(if (hasFiveTiles) 19.dp else 21.dp)
+                    rowItems.forEachIndexed { colIndex, section ->
+                        val pageIdx = rowIndex * tileColumns + colIndex
+                        val isSelected = pagerState.currentPage == pageIdx
+                        val tileBg by animateColorAsState(
+                            targetValue = if (isSelected) selectedTileBg else unselectedTileBg,
+                            animationSpec = tween(durationMillis = 220),
+                            label = "pdf_tile_bg_$pageIdx"
                         )
-                        Text(
-                            text = section.title,
-                            color = contentColor,
-                            fontSize = if (hasFiveTiles) 10.sp else 11.sp,
-                            lineHeight = if (hasFiveTiles) 12.sp else 13.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            animationSpec = tween(durationMillis = 220),
+                            label = "pdf_tile_fg_$pageIdx"
                         )
+                        val tileBorderColor by animateColorAsState(
+                            targetValue = if (isSelected) Color.Transparent else unselectedBorderColor,
+                            animationSpec = tween(durationMillis = 220),
+                            label = "pdf_tile_border_$pageIdx"
+                        )
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    coroutineScope.launch {
+                                        pagerState.animateScrollToPage(pageIdx)
+                                    }
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = tileBg,
+                            border = BorderStroke(1.dp, tileBorderColor),
+                            shadowElevation = if (isSelected) 2.dp else 0.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 6.dp, vertical = 9.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                            ) {
+                                Icon(
+                                    imageVector = section.icon,
+                                    contentDescription = section.title,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = section.title,
+                                    color = contentColor,
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    repeat(tileColumns - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
