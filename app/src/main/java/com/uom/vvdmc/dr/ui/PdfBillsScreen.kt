@@ -1712,6 +1712,7 @@ private val RegisterPaidGreen = Color(0xFF2E7D32)
 private val RegisterPaidSoftBg = Color(0xFFE8F5E9)
 private val RegisterUnpaidRed = Color(0xFFE10000)
 private val RegisterUnpaidSoftBg = Color(0xFFFFEBEE)
+private val RegisterInProgressAmber = Color(0xFFD96408)
 private val RegisterYellowBg = Color(0xFFFFFF00)
 private val RegisterYearlyBlueBg = Color(0xFFE3F2FD)
 
@@ -1895,6 +1896,12 @@ private fun YearlyOtFoodRegisterCard(
 
     val tableRowTextColorPaid = RegisterPaidGreen
     val tableRowTextColorUnpaid = RegisterUnpaidRed
+    val tableRowTextColorInProgress = RegisterInProgressAmber
+    val hasInProgressRow = remember(summary.rows) {
+        summary.rows.any { row ->
+            row.isCurrentMonth && row.hasAnyUnpaid
+        }
+    }
     val buttonBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
 
     Card(
@@ -2029,9 +2036,19 @@ private fun YearlyOtFoodRegisterCard(
                     // 12 Month Rows (Jan..Dec)
                     summary.rows.forEachIndexed { idx, row ->
                         val rowBg = if (idx % 2 == 1) RegisterAltRowBg else Color.White
-                        val srMonthColor = if (row.isMonthGreen) tableRowTextColorPaid else tableRowTextColorUnpaid
-                        val otColor = if (row.isOtPaid) tableRowTextColorPaid else tableRowTextColorUnpaid
-                        val foodColor = if (row.isFoodPaid) tableRowTextColorPaid else tableRowTextColorUnpaid
+                        val isCurrentOngoingUnpaid = row.isCurrentMonth && row.hasAnyUnpaid
+                        val srMonthColor = when {
+                            row.isMonthGreen -> tableRowTextColorPaid
+                            isCurrentOngoingUnpaid -> tableRowTextColorInProgress
+                            else -> tableRowTextColorUnpaid
+                        }
+                        val otUnpaidLabel = if (row.isCurrentMonth) "In Progress" else "Unpaid"
+                        val otUnpaidColor = if (row.isCurrentMonth) tableRowTextColorInProgress else tableRowTextColorUnpaid
+                        val otColor = if (row.isOtPaid) tableRowTextColorPaid else otUnpaidColor
+
+                        val foodUnpaidLabel = if (row.isCurrentMonth) "In Progress" else "Unpaid"
+                        val foodUnpaidColor = if (row.isCurrentMonth) tableRowTextColorInProgress else tableRowTextColorUnpaid
+                        val foodColor = if (row.isFoodPaid) tableRowTextColorPaid else foodUnpaidColor
 
                         val otAmtText = if (row.hasOtAmount) "₹${formatYearlyInr(row.otAmount)}" else ""
                         val otDateStr = row.otPaidDate?.takeIf { it.isNotBlank() }
@@ -2039,9 +2056,9 @@ private fun YearlyOtFoodRegisterCard(
                         val otDateText = when {
                             !row.hasOtAmount -> ""
                             hasOtPaidDate -> otDateStr
-                            else -> "Unpaid"
+                            else -> otUnpaidLabel
                         }
-                        val otDateColor = if (hasOtPaidDate) tableRowTextColorPaid else tableRowTextColorUnpaid
+                        val otDateColor = if (hasOtPaidDate) tableRowTextColorPaid else otUnpaidColor
 
                         val foodAmtText = if (row.hasFoodAmount) "₹${formatYearlyInr(row.foodAmount)}" else ""
                         val foodDateStr = row.foodPaidDate?.takeIf { it.isNotBlank() }
@@ -2049,9 +2066,9 @@ private fun YearlyOtFoodRegisterCard(
                         val foodDateText = when {
                             !row.hasFoodAmount -> ""
                             hasFoodPaidDate -> foodDateStr
-                            else -> "Unpaid"
+                            else -> foodUnpaidLabel
                         }
-                        val foodDateColor = if (hasFoodPaidDate) tableRowTextColorPaid else tableRowTextColorUnpaid
+                        val foodDateColor = if (hasFoodPaidDate) tableRowTextColorPaid else foodUnpaidColor
 
                         Row(
                             modifier = Modifier
@@ -2269,6 +2286,20 @@ private fun YearlyOtFoodRegisterCard(
                                 .background(RegisterUnpaidRed)
                         )
                         Text("Unpaid", fontSize = 9.5.sp, color = RegisterUnpaidRed, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (hasInProgressRow) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(RegisterInProgressAmber)
+                            )
+                            Text("In Progress", fontSize = 9.5.sp, color = RegisterInProgressAmber, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
 

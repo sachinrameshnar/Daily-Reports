@@ -2050,6 +2050,8 @@ object PdfGeneratorService {
         val hasFoodAmount: Boolean get() = foodAmount > 0
         val isMonthGreen: Boolean get() = (hasOtAmount && isOtPaid) || (hasFoodAmount && isFoodPaid)
         val hasAnyUnpaid: Boolean get() = (hasOtAmount && !isOtPaid) || (hasFoodAmount && !isFoodPaid)
+        val isCurrentMonth: Boolean
+            get() = monthKey == LocalDate.now().format(DateTimeFormatter.ofPattern("MM-yyyy"))
         val isCompletelyPaid: Boolean
             get() = (hasOtAmount || hasFoodAmount) &&
                 (!hasOtAmount || isOtPaid) &&
@@ -2300,6 +2302,7 @@ object PdfGeneratorService {
         val paidGreenColor = Color.rgb(46, 125, 50)
         val paidBgSoftColor = Color.rgb(232, 245, 233)
         val unpaidRedColor = Color.rgb(225, 0, 0)
+        val inProgressAmberColor = Color.rgb(217, 100, 8)
         val yellowBgColor = Color.rgb(255, 255, 0)
         val mutedTextColor = Color.rgb(100, 116, 139)
 
@@ -2686,7 +2689,12 @@ object PdfGeneratorService {
                 canvas.drawRect(margin, curRowTop, rightMargin, curRowTop + rowH, fillPaint)
 
                 val textY = curRowTop + 20.5f
-                val srMonthColor = if (row.isMonthGreen) paidGreenColor else unpaidRedColor
+                val isCurrentOngoingUnpaid = row.isCurrentMonth && row.hasAnyUnpaid
+                val srMonthColor = when {
+                    row.isMonthGreen -> paidGreenColor
+                    isCurrentOngoingUnpaid -> inProgressAmberColor
+                    else -> unpaidRedColor
+                }
 
                 textPaint.typeface = serifFont
                 textPaint.textSize = 12.2f
@@ -2700,7 +2708,9 @@ object PdfGeneratorService {
                 if (row.hasOtAmount) {
                     val otDateStr = row.otPaidDate?.takeIf { it.isNotBlank() }
                     val hasOtPaidDate = row.isOtPaid && otDateStr != null
-                    val otColor = if (row.isOtPaid) paidGreenColor else unpaidRedColor
+                    val otUnpaidStatusLabel = if (row.isCurrentMonth) "In Progress" else "Unpaid"
+                    val otUnpaidColor = if (row.isCurrentMonth) inProgressAmberColor else unpaidRedColor
+                    val otColor = if (row.isOtPaid) paidGreenColor else otUnpaidColor
                     textPaint.color = otColor
                     drawFittedCenteredText(
                         canvas = canvas,
@@ -2711,10 +2721,10 @@ object PdfGeneratorService {
                         baseSize = 12.2f,
                         paint = textPaint
                     )
-                    textPaint.color = if (hasOtPaidDate) paidGreenColor else unpaidRedColor
+                    textPaint.color = if (hasOtPaidDate) paidGreenColor else otUnpaidColor
                     drawFittedCenteredText(
                         canvas = canvas,
-                        text = if (hasOtPaidDate) otDateStr else "Unpaid",
+                        text = if (hasOtPaidDate) otDateStr else otUnpaidStatusLabel,
                         centerX = xOtDate + wOtDate / 2f,
                         baselineY = textY,
                         maxWidth = wOtDate - 8f,
@@ -2727,7 +2737,9 @@ object PdfGeneratorService {
                 if (row.hasFoodAmount) {
                     val foodDateStr = row.foodPaidDate?.takeIf { it.isNotBlank() }
                     val hasFoodPaidDate = row.isFoodPaid && foodDateStr != null
-                    val foodColor = if (row.isFoodPaid) paidGreenColor else unpaidRedColor
+                    val foodUnpaidStatusLabel = if (row.isCurrentMonth) "In Progress" else "Unpaid"
+                    val foodUnpaidColor = if (row.isCurrentMonth) inProgressAmberColor else unpaidRedColor
+                    val foodColor = if (row.isFoodPaid) paidGreenColor else foodUnpaidColor
                     textPaint.color = foodColor
                     drawFittedCenteredText(
                         canvas = canvas,
@@ -2738,10 +2750,10 @@ object PdfGeneratorService {
                         baseSize = 12.2f,
                         paint = textPaint
                     )
-                    textPaint.color = if (hasFoodPaidDate) paidGreenColor else unpaidRedColor
+                    textPaint.color = if (hasFoodPaidDate) paidGreenColor else foodUnpaidColor
                     drawFittedCenteredText(
                         canvas = canvas,
-                        text = if (hasFoodPaidDate) foodDateStr else "Unpaid",
+                        text = if (hasFoodPaidDate) foodDateStr else foodUnpaidStatusLabel,
                         centerX = xFoodDate + wFoodDate / 2f,
                         baselineY = textY,
                         maxWidth = wFoodDate - 8f,
