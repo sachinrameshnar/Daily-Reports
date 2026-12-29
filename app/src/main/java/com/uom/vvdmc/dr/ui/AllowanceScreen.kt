@@ -16,6 +16,8 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -1829,16 +1831,26 @@ private fun AllowanceBreakdownCard(
     } else {
         Color(0xFFE7ECF3)
     }
-    val badgeBg = if (isPaid) {
+    val targetBadgeBg = if (isPaid) {
         if (isDark) Color(0xFF1B3B26) else Color(0xFFEBF7EE)
     } else {
         if (isDark) Color(0xFF3E2714) else Color(0xFFFFF0DD)
     }
-    val badgeText = if (isPaid) {
+    val targetBadgeText = if (isPaid) {
         if (isDark) Color(0xFF81C784) else Color(0xFF237A32)
     } else {
         if (isDark) Color(0xFFFFB74D) else Color(0xFFD96408)
     }
+    val badgeBg by animateColorAsState(
+        targetValue = targetBadgeBg,
+        animationSpec = tween(durationMillis = 240),
+        label = "allowance_badge_bg"
+    )
+    val badgeText by animateColorAsState(
+        targetValue = targetBadgeText,
+        animationSpec = tween(durationMillis = 240),
+        label = "allowance_badge_text"
+    )
 
     Card(
         modifier = Modifier
@@ -1902,27 +1914,36 @@ private fun AllowanceBreakdownCard(
                                 onTogglePaid()
                             } else Modifier)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            if (isPaid) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Paid",
-                                    tint = badgeText,
-                                    modifier = Modifier.size(12.dp)
+                        AnimatedContent(
+                            targetState = isPaid to (statusTextOverride ?: if (isPaid) "PAID" else "UNPAID"),
+                            transitionSpec = {
+                                (fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f)) togetherWith
+                                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.85f))
+                            },
+                            label = "allowance_badge_content"
+                        ) { (paidState, badgeLabel) ->
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (paidState) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "Paid",
+                                        tint = badgeText,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                }
+                                Text(
+                                    text = badgeLabel,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = badgeText,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
-                            Text(
-                                text = statusTextOverride ?: if (isPaid) "PAID" else "UNPAID",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = badgeText,
-                                maxLines = 1,
-                                softWrap = false
-                            )
                         }
                     }
 

@@ -1,6 +1,19 @@
 package com.uom.vvdmc.dr.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,12 +83,35 @@ fun CloudSyncTopBarAction(
     }
 
     val pendingCount = status.totalPendingCount
-    val tint = when {
+    val targetTint = when {
         status.isSyncing -> Color.White
         pendingCount > 0 -> Color(0xFFFFE082)
         !status.isOnline -> Color(0xFFFFCDD2)
         else -> Color(0xFFB9F6CA)
     }
+    val tint by animateColorAsState(
+        targetValue = targetTint,
+        animationSpec = tween(durationMillis = 260),
+        label = "cloud_sync_tint"
+    )
+    val visualState = when {
+        status.isSyncing -> "SYNCING"
+        pendingCount > 0 -> "PENDING"
+        !status.isOnline -> "OFFLINE"
+        else -> "SYNCED"
+    }
+    val shouldPulse = pendingCount > 0 && !status.isSyncing
+    val infiniteTransition = rememberInfiniteTransition(label = "cloud_sync_pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.14f,
+        targetValue = 0.34f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "cloud_sync_pulse_alpha"
+    )
+    val pillBg = if (shouldPulse) Color(0xFFFFE082).copy(alpha = pulseAlpha) else Color.Transparent
 
     Surface(
         modifier = modifier
@@ -86,7 +122,7 @@ fun CloudSyncTopBarAction(
                 showDialog = true
             },
         shape = RoundedCornerShape(20.dp),
-        color = Color.Transparent
+        color = pillBg
     ) {
         Row(
             modifier = Modifier.padding(
@@ -96,23 +132,39 @@ fun CloudSyncTopBarAction(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            if (status.isSyncing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(15.dp),
-                    strokeWidth = 2.dp,
-                    color = Color.White
-                )
-            } else {
-                Icon(
-                    imageVector = when {
-                        pendingCount > 0 -> Icons.Default.CloudUpload
-                        !status.isOnline -> Icons.Default.CloudOff
-                        else -> Icons.Default.CloudDone
-                    },
-                    contentDescription = "Cloud Sync Status",
-                    tint = tint,
-                    modifier = Modifier.size(16.dp)
-                )
+            AnimatedContent(
+                targetState = visualState,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.8f)) togetherWith
+                        (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.8f))
+                },
+                label = "cloud_sync_icon"
+            ) { state ->
+                when (state) {
+                    "SYNCING" -> CircularProgressIndicator(
+                        modifier = Modifier.size(15.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                    "PENDING" -> Icon(
+                        imageVector = Icons.Default.CloudUpload,
+                        contentDescription = "Cloud Sync Pending",
+                        tint = tint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    "OFFLINE" -> Icon(
+                        imageVector = Icons.Default.CloudOff,
+                        contentDescription = "Offline",
+                        tint = tint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    else -> Icon(
+                        imageVector = Icons.Default.CloudDone,
+                        contentDescription = "Cloud Synced",
+                        tint = tint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
             if (pendingCount > 0) {
                 Text(

@@ -1,6 +1,13 @@
 package com.uom.vvdmc.dr.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +39,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -65,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -294,18 +301,24 @@ fun ReportsListScreen(
                                     color = warnFg
                                 )
                             }
+                            val missingArrowRotation by animateFloatAsState(
+                                targetValue = if (showMissingDates) 180f else 0f,
+                                animationSpec = tween(durationMillis = 240),
+                                label = "missing_dates_arrow"
+                            )
                             Icon(
-                                imageVector = if (showMissingDates) {
-                                    Icons.Default.KeyboardArrowUp
-                                } else {
-                                    Icons.Default.KeyboardArrowDown
-                                },
+                                imageVector = Icons.Default.KeyboardArrowDown,
                                 contentDescription = null,
-                                tint = warnFg
+                                tint = warnFg,
+                                modifier = Modifier.graphicsLayer { rotationZ = missingArrowRotation }
                             )
                         }
 
-                        if (showMissingDates) {
+                        AnimatedVisibility(
+                            visible = showMissingDates,
+                            enter = expandVertically(tween(260)) + fadeIn(tween(220)),
+                            exit = shrinkVertically(tween(220)) + fadeOut(tween(180))
+                        ) {
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
@@ -397,7 +410,8 @@ fun ReportsListScreen(
                                 PdfGeneratorService.sharePdfFile(context, file)
                             },
                             onDelete = { reportToDelete = report },
-                            onClickPreview = { selectedReportForPreview = report }
+                            onClickPreview = { selectedReportForPreview = report },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
@@ -570,7 +584,8 @@ private fun ReportItemCard(
     onViewPdf: () -> Unit,
     onSharePdf: () -> Unit,
     onDelete: () -> Unit,
-    onClickPreview: () -> Unit
+    onClickPreview: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val isDark = isAppDarkTheme()
@@ -585,7 +600,7 @@ private fun ReportItemCard(
     }
 
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable {
                 AppHaptics.trigger(context)

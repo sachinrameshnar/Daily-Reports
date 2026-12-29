@@ -3,6 +3,14 @@
 package com.uom.vvdmc.dr.ui
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,17 +23,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,8 +49,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -156,21 +168,103 @@ fun ReportDocumentView(
 
         when {
             isLoading -> {
-                Box(
+                val shimmerTransition = rememberInfiniteTransition(label = "pdf_shimmer")
+                val shimmerOffset by shimmerTransition.animateFloat(
+                    initialValue = -300f,
+                    targetValue = 900f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1200, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "pdf_shimmer_offset"
+                )
+                val shimmerColors = if (isDark) {
+                    listOf(Color(0xFF1E293B), Color(0xFF334155), Color(0xFF1E293B))
+                } else {
+                    listOf(Color(0xFFE2E8F0), Color(0xFFF8FAFC), Color(0xFFE2E8F0))
+                }
+                val shimmerBrush = Brush.linearGradient(
+                    colors = shimmerColors,
+                    start = Offset(shimmerOffset - 220f, 0f),
+                    end = Offset(shimmerOffset + 220f, 120f)
+                )
+
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 240.dp),
-                    contentAlignment = Alignment.Center
+                        .heightIn(min = 260.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isDark) Color(0xFF0F172A) else Color.White,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(0.8.dp, if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1))
                 ) {
                     Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(30.dp), strokeWidth = 3.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(shimmerBrush)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.75f)
+                                        .height(12.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(shimmerBrush)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.50f)
+                                        .height(9.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(shimmerBrush)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0))
+                        repeat(5) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(18.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(shimmerBrush)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1.6f)
+                                        .height(18.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(shimmerBrush)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1.2f)
+                                        .height(18.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(shimmerBrush)
+                                )
+                            }
+                        }
                         Text(
                             text = "Generating PDF preview...",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
                 }
@@ -239,11 +333,19 @@ fun ReportDocumentView(
                             .fillMaxWidth()
                             .verticalScroll(scrollState, enabled = zoomScale <= 1.05f)
                     ) {
+                        var imageVisible by remember(bmp) { mutableStateOf(false) }
+                        LaunchedEffect(bmp) { imageVisible = true }
+                        val previewAlpha by animateFloatAsState(
+                            targetValue = if (imageVisible) 1f else 0f,
+                            animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                            label = "pdf_preview_fade_in"
+                        )
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(ratio)
                                 .graphicsLayer {
+                                    alpha = previewAlpha
                                     scaleX = zoomScale
                                     scaleY = zoomScale
                                     translationX = panOffset.x

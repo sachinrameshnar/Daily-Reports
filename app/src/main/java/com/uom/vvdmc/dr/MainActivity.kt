@@ -15,7 +15,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -367,11 +369,16 @@ fun DailyReportsApp(
     }
 
     DailyReportsTheme(darkTheme = effectiveDarkTheme) {
-        if (showSplash) {
+        Crossfade(
+            targetState = showSplash,
+            animationSpec = tween(durationMillis = 420),
+            label = "splash_crossfade"
+        ) { isShowingSplash ->
+        if (isShowingSplash) {
             SplashScreen(
                 onSplashFinished = { showSplash = false }
             )
-            return@DailyReportsTheme
+            return@Crossfade
         }
 
     val effectiveLoginRole = RoleAccessController.resolveEffectiveRole(loginRole)
@@ -504,7 +511,7 @@ fun DailyReportsApp(
                 }
             }
         }
-        return@DailyReportsTheme
+        return@Crossfade
     }
 
     if (effectiveLoginRole == RoleAccessController.ROLE_NONE) {
@@ -546,7 +553,7 @@ fun DailyReportsApp(
                 }
             }
         )
-        return@DailyReportsTheme
+        return@Crossfade
     }
 
     val isEmployeeMode = !RoleAccessController.isAdminFlavor() ||
@@ -569,7 +576,7 @@ fun DailyReportsApp(
         FirestoreSyncManager.clearRoleSession(context)
         loginRole = RoleAccessController.ROLE_NONE
         loggedInEmployeeId = null
-        return@DailyReportsTheme
+        return@Crossfade
     }
 
     val visibleDestinations = if (isEmployeeMode) {
@@ -1498,7 +1505,12 @@ fun DailyReportsApp(
 
             Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                 Box(modifier = Modifier.fillMaxSize()) {
-                    when (activeMenuSection) {
+                    Crossfade(
+                        targetState = activeMenuSection to currentDestination,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "screen_crossfade"
+                    ) { (displayedMenuSection, displayedDestination) ->
+                    when (displayedMenuSection) {
                         MenuSection.PROFILE -> {
                             if (isEmployeeMode && loggedInEmployee != null) {
                                 EmployeeProfileScreen(
@@ -1611,7 +1623,7 @@ fun DailyReportsApp(
                             }
                         }
                         MenuSection.NONE -> {
-                            when (currentDestination) {
+                            when (displayedDestination) {
                                 AppDestinations.DAILY_ENTRY -> {
                                     if (isEmployeeMode) {
                                         LaunchedEffect(Unit) { onUnauthorizedAdminAccess() }
@@ -1729,6 +1741,7 @@ fun DailyReportsApp(
                                 }
                             }
                         }
+                    }
                     }
 
                     Box(
@@ -1883,6 +1896,7 @@ fun DailyReportsApp(
                 showUpdateDialog = false
             }
         )
+    }
     }
     }
 }
