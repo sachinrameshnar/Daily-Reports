@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.uom.vvdmc.dr.model.DailyReport
 import com.uom.vvdmc.dr.security.RoleAccessController
+import com.uom.vvdmc.dr.widget.AllowanceWidgetUpdater
 import org.json.JSONArray
 
 class ReportRepository(context: Context) {
@@ -78,6 +79,7 @@ class ReportRepository(context: Context) {
         }
 
         saveAll(current)
+        AllowanceWidgetUpdater.refreshAll(appContext)
         idsToDelete.forEach { oldId ->
             FirestoreSyncManager.deleteReport(oldId)
         }
@@ -91,6 +93,7 @@ class ReportRepository(context: Context) {
         }
         val current = getAllReports().filterNot { it.id == reportId }
         saveAll(current)
+        AllowanceWidgetUpdater.refreshAll(appContext)
         FirestoreSyncManager.deleteReport(reportId, onCloudResult = onCloudResult)
     }
 

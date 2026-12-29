@@ -143,6 +143,7 @@ import com.uom.vvdmc.dr.ui.FlavorScreenGateway
 import com.uom.vvdmc.dr.ui.PdfBillsScreen
 import com.uom.vvdmc.dr.ui.ReportsListScreen
 import com.uom.vvdmc.dr.ui.SplashScreen
+import com.uom.vvdmc.dr.widget.AllowanceWidgetUpdater
 import com.uom.vvdmc.dr.ui.loadEmployeePhotoBitmap
 import com.uom.vvdmc.dr.ui.theme.DailyReportsTheme
 import com.uom.vvdmc.dr.update.AppUpdateManager
@@ -357,6 +358,7 @@ fun DailyReportsApp(
     LaunchedEffect(reportsSyncVersion) {
         if (reportsSyncVersion > 0) {
             refreshReports()
+            AllowanceWidgetUpdater.refreshAll(context)
         }
     }
 
@@ -365,6 +367,7 @@ fun DailyReportsApp(
             otRateText = prefs.getString("ot_rate", "500") ?: "500"
             foodRateText = prefs.getString("food_rate", "100") ?: "100"
             dateRateOverrides = AllowanceRateStore.getOverridesByDateMap(context)
+            AllowanceWidgetUpdater.refreshAll(context)
         }
     }
 
@@ -531,6 +534,7 @@ fun DailyReportsApp(
                 FirestoreSyncManager.syncRoleSession(context) {
                     FirestoreSyncManager.flushPendingSync(context)
                 }
+                AllowanceWidgetUpdater.refreshAll(context)
                 if (DailyReminderHelper.isReminderEnabled(context)) {
                     DailyReminderHelper.scheduleShiftDutyAlerts(context)
                 }
@@ -551,6 +555,7 @@ fun DailyReportsApp(
                 FirestoreSyncManager.syncRoleSession(context) {
                     FirestoreSyncManager.flushPendingSync(context)
                 }
+                AllowanceWidgetUpdater.refreshAll(context)
             }
         )
         return@Crossfade

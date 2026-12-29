@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">Daily Reports</string>
+    <string name="allowance_widget_label">Allowance Summary</string>
+    <string name="allowance_widget_description">Track Monthly and Yearly Earned, Paid, and Pending allowance with percentage directly on your home screen.</string>
+    <string name="allowance_widget_fallback_subtitle">Tap to open Daily Reports and refresh your allowance.</string>
 </resources>

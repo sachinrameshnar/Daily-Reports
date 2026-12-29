@@ -109,6 +109,7 @@ import com.uom.vvdmc.dr.pdf.PdfGeneratorService
 import com.uom.vvdmc.dr.reminder.AllowanceNotificationHelper
 import com.uom.vvdmc.dr.reminder.PaidAllowanceAlert
 import com.uom.vvdmc.dr.security.RoleAccessController
+import com.uom.vvdmc.dr.widget.AllowanceWidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -339,6 +340,7 @@ fun AllowanceScreen(
             }
         }
         paidVersion++
+        AllowanceWidgetUpdater.refreshAll(context)
         FirestoreSyncManager.runWithSaveToast(
             context,
             if (nextState) "Allowance Marked Paid" else "Allowance Marked Pending"

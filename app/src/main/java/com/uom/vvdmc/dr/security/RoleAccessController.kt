@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.uom.vvdmc.dr.BuildConfig
+import com.uom.vvdmc.dr.widget.AllowanceWidgetUpdater
 
 object RoleAccessController {
     const val ROLE_NONE = "NONE"
@@ -124,5 +125,6 @@ object RoleAccessController {
             remove(KEY_SESSION_LOGIN_AT)
         }
         BiometricAuthHelper.clearAllBiometricOnLogout(appContext)
+        AllowanceWidgetUpdater.refreshAll(appContext)
     }
 }

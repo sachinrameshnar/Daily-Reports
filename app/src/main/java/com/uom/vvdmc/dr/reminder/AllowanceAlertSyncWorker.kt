@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.uom.vvdmc.dr.data.FirestoreSyncManager
 import com.uom.vvdmc.dr.security.RoleAccessController
+import com.uom.vvdmc.dr.widget.AllowanceWidgetUpdater
 import java.util.concurrent.TimeUnit
 
 class AllowanceAlertSyncWorker(
@@ -33,6 +34,7 @@ class AllowanceAlertSyncWorker(
 
         return try {
             val synced = FirestoreSyncManager.syncAllowanceAlertsOnceForEmployee(ctx)
+            AllowanceWidgetUpdater.refreshAllSuspend(ctx)
             if (synced) Result.success() else Result.retry()
         } catch (e: Exception) {
             Log.w(TAG, "Background allowance alert sync failed", e)
