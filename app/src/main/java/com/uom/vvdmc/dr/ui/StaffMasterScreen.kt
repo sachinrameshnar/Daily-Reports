@@ -2797,6 +2797,7 @@ private fun LeaveRecordSection(
                             trimmed.isNotBlank() &&
                                 !trimmed.equals("OFF", ignoreCase = true) &&
                                 !trimmed.contains("(OFF)", ignoreCase = true) &&
+                                !trimmed.contains("Weekly OFF OT", ignoreCase = true) &&
                                 trimmed != "अतिरिक्त काम" &&
                                 EmployeeNameMapper.matchesSamePerson(trimmed, member.fullName)
                         }

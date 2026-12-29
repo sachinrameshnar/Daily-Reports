@@ -117,12 +117,13 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         otRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ) {
         clearOldCachePdfs(context)
         Toast.makeText(context, "OT भत्ता PDF उघडत आहे...", Toast.LENGTH_SHORT).show()
         CoroutineScope(Dispatchers.IO).launch {
-            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag)
+            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag, showSummaryForAll)
             withContext(Dispatchers.Main) {
                 openPdfFile(context, pdfFile)
             }
@@ -134,12 +135,13 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         otRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ) {
         clearOldCachePdfs(context)
         Toast.makeText(context, "OT भत्ता PDF शेअर करण्यासाठी तयार होत आहे...", Toast.LENGTH_SHORT).show()
         CoroutineScope(Dispatchers.IO).launch {
-            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag)
+            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag, showSummaryForAll)
             withContext(Dispatchers.Main) {
                 sharePdfFile(context, pdfFile)
             }
@@ -151,12 +153,13 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         foodRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ) {
         clearOldCachePdfs(context)
         Toast.makeText(context, "भोजन भत्ता PDF उघडत आहे...", Toast.LENGTH_SHORT).show()
         CoroutineScope(Dispatchers.IO).launch {
-            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag)
+            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag, showSummaryForAll)
             withContext(Dispatchers.Main) {
                 openPdfFile(context, pdfFile)
             }
@@ -168,12 +171,13 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         foodRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ) {
         clearOldCachePdfs(context)
         Toast.makeText(context, "भोजन भत्ता PDF शेअर करण्यासाठी तयार होत आहे...", Toast.LENGTH_SHORT).show()
         CoroutineScope(Dispatchers.IO).launch {
-            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag)
+            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag, showSummaryForAll)
             withContext(Dispatchers.Main) {
                 sharePdfFile(context, pdfFile)
             }
@@ -204,12 +208,13 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         otRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ) {
         clearOldCachePdfs(context)
         Toast.makeText(context, "OT भत्ता PDF डाउनलोड होत आहे...", Toast.LENGTH_SHORT).show()
         CoroutineScope(Dispatchers.IO).launch {
-            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag)
+            val pdfFile = createOtAllowancePdf(context, reports, otRate, employeeName, fileTag, showSummaryForAll)
             val saved = savePdfToDownloads(context, pdfFile)
             withContext(Dispatchers.Main) {
                 if (saved) {
@@ -226,12 +231,13 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         foodRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ) {
         clearOldCachePdfs(context)
         Toast.makeText(context, "भोजन भत्ता PDF डाउनलोड होत आहे...", Toast.LENGTH_SHORT).show()
         CoroutineScope(Dispatchers.IO).launch {
-            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag)
+            val pdfFile = createFoodAllowancePdf(context, reports, foodRate, employeeName, fileTag, showSummaryForAll)
             val saved = savePdfToDownloads(context, pdfFile)
             withContext(Dispatchers.Main) {
                 if (saved) {
@@ -880,7 +886,15 @@ object PdfGeneratorService {
                 val lineGap = 14f
                 val startY = t2Y + (h - (linesAbsent.size - 1) * lineGap) / 2f + 4f
                 linesAbsent.forEachIndexed { lineIdx, lineText ->
-                    canvas.drawText(lineText, v1X + colW1 / 2f, startY + (lineIdx * lineGap), textPaint)
+                    drawFittedCenteredText(
+                        canvas = canvas,
+                        text = lineText,
+                        centerX = v1X + colW1 / 2f,
+                        baselineY = startY + (lineIdx * lineGap),
+                        maxWidth = colW1 - 8f,
+                        baseSize = 10.2f,
+                        paint = textPaint
+                    )
                 }
             }
 
@@ -1320,8 +1334,12 @@ object PdfGeneratorService {
                     }
                     val isPairedOff = pairedAbsent.contains("(OFF)", ignoreCase = true) ||
                         pairedAbsent.equals("OFF", ignoreCase = true)
+                    val isPairedWeeklyOffOt = pairedAbsent.contains("Weekly OFF OT", ignoreCase = true)
 
                     val (targetName, reason, otPurpose) = when {
+                        isPairedWeeklyOffOt -> {
+                            Triple("अतिरिक्त काम", "Weekly OFF OT", "अतिरिक्त काम (Weekly OFF OT)")
+                        }
                         isWeeklyOffOt || isPairedOff -> {
                             val offGuard = if (
                                 absentBase.isNotBlank() &&
@@ -1522,9 +1540,10 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         otRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ): File {
-        if (employeeName.isNullOrBlank()) {
+        if (employeeName.isNullOrBlank() && showSummaryForAll) {
             return createConsolidatedMonthlyOtSummaryPdf(context, reports, otRate, fileTag)
         }
 
@@ -1751,30 +1770,25 @@ object PdfGeneratorService {
                         baseSize = 11f,
                         paint = textPaint
                     )
-
-                    // Bottom-Right Declaration & Claimant Signature
-                    val sigCenterX = rightMargin - 95f
-                    val declBaseY = tableBottom + 16f
-                    textPaint.typeface = tiroFont
-                    textPaint.textSize = 8.2f
-                    textPaint.textAlign = Paint.Align.CENTER
-                    canvas.drawText("\" I hereby declare that I was neither on leave nor have", sigCenterX, declBaseY, textPaint)
-                    canvas.drawText("I availed of optional holiday(s) on the days on which", sigCenterX, declBaseY + 10.5f, textPaint)
-                    canvas.drawText("overtime is claimed in this bill \"", sigCenterX, declBaseY + 21f, textPaint)
-
-                    val sigLineY = maxOf(declBaseY + 46f, 572f).coerceAtMost(584f)
-                    strokePaint.strokeWidth = 1.0f
-                    canvas.drawLine(sigCenterX - 72f, sigLineY, sigCenterX + 72f, sigLineY, strokePaint)
-                    strokePaint.strokeWidth = 0.9f
-                    textPaint.typeface = tiroBoldFont
-                    textPaint.textSize = 9.5f
-                    canvas.drawText("Signature of the claimant", sigCenterX, sigLineY + 13f, textPaint)
-                } else {
-                    textPaint.typeface = tiroFont
-                    textPaint.textSize = 9.5f
-                    textPaint.textAlign = Paint.Align.RIGHT
-                    canvas.drawText("Continued on Page ${globalPageNum + 1}...", rightMargin, pageHeight - 28f, textPaint)
                 }
+
+                // Bottom-Right Declaration & Claimant Signature (shown on every page)
+                val sigCenterX = rightMargin - 95f
+                val declBaseY = tableBottom + 16f
+                textPaint.typeface = tiroFont
+                textPaint.textSize = 8.2f
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("\"I hereby declare that i was neither on leave not have", sigCenterX, declBaseY, textPaint)
+                canvas.drawText("I availed of optinal holiday(s) on the days on which", sigCenterX, declBaseY + 10.5f, textPaint)
+                canvas.drawText("overtime is claimedsd in this bill \"", sigCenterX, declBaseY + 21f, textPaint)
+
+                val sigLineY = maxOf(declBaseY + 46f, 572f).coerceAtMost(584f)
+                strokePaint.strokeWidth = 1.0f
+                canvas.drawLine(sigCenterX - 72f, sigLineY, sigCenterX + 72f, sigLineY, strokePaint)
+                strokePaint.strokeWidth = 0.9f
+                textPaint.typeface = tiroBoldFont
+                textPaint.textSize = 9.5f
+                canvas.drawText("Signature of the claimant", sigCenterX, sigLineY + 13f, textPaint)
 
                 pdfDocument.finishPage(page)
             }
@@ -1802,9 +1816,10 @@ object PdfGeneratorService {
         reports: List<DailyReport>,
         foodRate: Double,
         employeeName: String? = null,
-        fileTag: String? = null
+        fileTag: String? = null,
+        showSummaryForAll: Boolean = true
     ): File {
-        if (employeeName.isNullOrBlank()) {
+        if (employeeName.isNullOrBlank() && showSummaryForAll) {
             return createConsolidatedMonthlyFoodSummaryPdf(context, reports, foodRate, fileTag)
         }
 
@@ -1994,25 +2009,20 @@ object PdfGeneratorService {
                         baseSize = 10.5f,
                         paint = textPaint
                     )
-
-                    // Bottom Footer: Assistant Security Officer (Center) + Signature of the claimant (Right)
-                    val sigLineY = 553f
-                    val sigLabelY = 566f
-                    textPaint.typeface = tiroBoldFont
-                    textPaint.textSize = 10f
-                    textPaint.textAlign = Paint.Align.CENTER
-                    canvas.drawText("Assistant Security Officer", centerX, sigLabelY, textPaint)
-
-                    strokePaint.strokeWidth = 1.1f
-                    canvas.drawLine(635f, sigLineY, 795f, sigLineY, strokePaint)
-                    strokePaint.strokeWidth = 0.9f
-                    canvas.drawText("Signature of the claimant", 715f, sigLabelY, textPaint)
-                } else {
-                    textPaint.typeface = tiroFont
-                    textPaint.textSize = 9.5f
-                    textPaint.textAlign = Paint.Align.RIGHT
-                    canvas.drawText("Continued on Page ${globalPageNum + 1}...", rightMargin, 566f, textPaint)
                 }
+
+                // Bottom Footer: Assistant Security Officer (Center) + Signature of the claimant (Right) (shown on every page)
+                val sigLineY = 553f
+                val sigLabelY = 566f
+                textPaint.typeface = tiroBoldFont
+                textPaint.textSize = 10f
+                textPaint.textAlign = Paint.Align.CENTER
+                canvas.drawText("Assistant Security Officer", centerX, sigLabelY, textPaint)
+
+                strokePaint.strokeWidth = 1.1f
+                canvas.drawLine(635f, sigLineY, 795f, sigLineY, strokePaint)
+                strokePaint.strokeWidth = 0.9f
+                canvas.drawText("Signature of the claimant", 715f, sigLabelY, textPaint)
 
                 pdfDocument.finishPage(page)
             }

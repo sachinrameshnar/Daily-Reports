@@ -191,6 +191,7 @@ fun DailyEntryScreen(
         staffListOptions.forEach { name -> list.add(name) }
         staffListOptions.forEach { name -> list.add("$name (OFF)") }
         list.add("अतिरिक्त काम")
+        list.add("अतिरिक्त काम (Weekly OFF OT)")
         list
     }
 
@@ -199,7 +200,7 @@ fun DailyEntryScreen(
             val trimmed = line.trim()
             when {
                 trimmed.isBlank() -> ""
-                trimmed == "अतिरिक्त काम" -> trimmed
+                trimmed == "अतिरिक्त काम" || trimmed == "अतिरिक्त काम (Weekly OFF OT)" -> trimmed
                 else -> EmployeeNameMapper.toMarathiPdfName(trimmed)
             }
         }

@@ -941,7 +941,8 @@ fun PdfBillsScreen(
                                                 context,
                                                 group.reports,
                                                 otRate,
-                                                selectedEmployeeFilter
+                                                selectedEmployeeFilter,
+                                                showSummaryForAll = false
                                             )
                                         },
                                         onSharePdf = {
@@ -949,7 +950,8 @@ fun PdfBillsScreen(
                                                 context,
                                                 group.reports,
                                                 otRate,
-                                                selectedEmployeeFilter
+                                                selectedEmployeeFilter,
+                                                showSummaryForAll = false
                                             )
                                         },
                                         onDownloadPdf = {
@@ -957,7 +959,8 @@ fun PdfBillsScreen(
                                                 context,
                                                 group.reports,
                                                 otRate,
-                                                selectedEmployeeFilter
+                                                selectedEmployeeFilter,
+                                                showSummaryForAll = false
                                             )
                                         }
                                     )
@@ -988,7 +991,8 @@ fun PdfBillsScreen(
                                                 context,
                                                 group.reports,
                                                 foodRate,
-                                                selectedEmployeeFilter
+                                                selectedEmployeeFilter,
+                                                showSummaryForAll = false
                                             )
                                         },
                                         onSharePdf = {
@@ -996,7 +1000,8 @@ fun PdfBillsScreen(
                                                 context,
                                                 group.reports,
                                                 foodRate,
-                                                selectedEmployeeFilter
+                                                selectedEmployeeFilter,
+                                                showSummaryForAll = false
                                             )
                                         },
                                         onDownloadPdf = {
@@ -1004,7 +1009,8 @@ fun PdfBillsScreen(
                                                 context,
                                                 group.reports,
                                                 foodRate,
-                                                selectedEmployeeFilter
+                                                selectedEmployeeFilter,
+                                                showSummaryForAll = false
                                             )
                                         }
                                     )
