@@ -1491,14 +1491,27 @@ object PdfGeneratorService {
         textPaint.textSize = 11f
         canvas.drawText("VIGILANCE AND DISASTER MANAGEMENT CELL", centerX, 43f, textPaint)
 
-        // Top-right employee metadata block
-        val labelX = pageWidth - 222f
-        val valueX = pageWidth - 98f
-        var metaY = 23f
-        val metaStep = 12f
+        // Top-right employee metadata block (12f with safe auto-fit so labels/values never collide)
+        val labelX = if (pageWidth > 900f) pageWidth - 285f else pageWidth - 266f
+        val valueX = if (pageWidth > 900f) pageWidth - 130f else pageWidth - 118f
+        val labelMaxWidth = (valueX - labelX) - 6f
+        val valueMaxWidth = rightMargin - valueX
+        var metaY = 20f
+        val metaStep = 13.5f
         textPaint.typeface = tiroFont
-        textPaint.textSize = 9.2f
+        textPaint.textSize = 12f
         textPaint.textAlign = Paint.Align.LEFT
+
+        fun drawFittedMetaText(text: String, x: Float, baselineY: Float, maxWidth: Float) {
+            var size = 12f
+            textPaint.textSize = size
+            while (size > 8f && textPaint.measureText(text) > maxWidth) {
+                size -= 0.4f
+                textPaint.textSize = size
+            }
+            canvas.drawText(text, x, baselineY, textPaint)
+            textPaint.textSize = 12f
+        }
 
         val metaRows = mutableListOf(
             "Employee No." to bundle.employeeNo,
@@ -1508,16 +1521,16 @@ object PdfGeneratorService {
             "Weekly Off" to bundle.weeklyOff
         )
         metaRows.forEach { (lbl, value) ->
-            canvas.drawText(lbl, labelX, metaY, textPaint)
-            canvas.drawText(if (value.isNotBlank()) ": $value" else ":", valueX, metaY, textPaint)
+            drawFittedMetaText(lbl, labelX, metaY, labelMaxWidth)
+            drawFittedMetaText(if (value.isNotBlank()) ": $value" else ":", valueX, metaY, valueMaxWidth)
             metaY += metaStep
         }
         if (includeFromAccountsLine) {
-            canvas.drawText("From : Accounts Gr. II", labelX, metaY, textPaint)
+            drawFittedMetaText("From : Accounts Gr. II", labelX, metaY, rightMargin - labelX)
         }
 
         // Section Title (Food Allowance / OVER TIME ALLOWANCE)
-        val sectionY = if (includeFromAccountsLine) 100f else 102f
+        val sectionY = 104f
         textPaint.typeface = tiroBoldFont
         textPaint.textSize = 13f
         textPaint.textAlign = Paint.Align.LEFT
@@ -1637,7 +1650,7 @@ object PdfGeneratorService {
                     pageWidth = pageWidth.toFloat()
                 )
 
-                val hTop = 20f
+                val hTop = 21f
                 val hBot = 24f
                 val totalHeaderH = hTop + hBot
                 val rowH = 22f
@@ -1658,52 +1671,48 @@ object PdfGeneratorService {
                 canvas.drawLine(xFromM, tableTop + hTop, xFromM, tableBottom, strokePaint)
                 canvas.drawLine(xToM, tableTop + hTop, xToM, tableBottom, strokePaint)
 
-                // Header Labels
+                // Header Labels (12f Bold, auto-fitted safely inside column bounds)
                 textPaint.typeface = tiroBoldFont
-                textPaint.textSize = 9.5f
+                textPaint.textSize = 12f
                 textPaint.textAlign = Paint.Align.CENTER
 
-                val midSingleHeaderY = tableTop + (totalHeaderH / 2f) + 3.5f
-                canvas.drawText("Date", xDate + wDate / 2f, midSingleHeaderY, textPaint)
-                canvas.drawText("Purpose for putting in over-time", xPurpose + wPurpose / 2f, midSingleHeaderY, textPaint)
+                val midSingleHeaderY = tableTop + (totalHeaderH / 2f) + 4f
+                drawFittedCenteredText(canvas, "Date", xDate + wDate / 2f, midSingleHeaderY, wDate - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Purpose for putting in over-time", xPurpose + wPurpose / 2f, midSingleHeaderY, wPurpose - 8f, 12f, textPaint)
 
                 // From / To top labels
-                canvas.drawText("From", xFromH + (wFromH + wFromM) / 2f, tableTop + 13.5f, textPaint)
-                canvas.drawText("To", xToH + (wToH + wToM) / 2f, tableTop + 13.5f, textPaint)
+                drawFittedCenteredText(canvas, "From", xFromH + (wFromH + wFromM) / 2f, tableTop + 15f, wFromH + wFromM - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "To", xToH + (wToH + wToM) / 2f, tableTop + 15f, wToH + wToM - 6f, 12f, textPaint)
                 // Hrs / Mts sub-labels
-                val subHeaderY = tableTop + hTop + 15.5f
-                textPaint.textSize = 9f
-                canvas.drawText("Hrs.", xFromH + wFromH / 2f, subHeaderY, textPaint)
-                canvas.drawText("Mts.", xFromM + wFromM / 2f, subHeaderY, textPaint)
-                canvas.drawText("Hrs.", xToH + wToH / 2f, subHeaderY, textPaint)
-                canvas.drawText("Mts.", xToM + wToM / 2f, subHeaderY, textPaint)
+                val subHeaderY = tableTop + hTop + 16f
+                drawFittedCenteredText(canvas, "Hrs.", xFromH + wFromH / 2f, subHeaderY, wFromH - 4f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Mts.", xFromM + wFromM / 2f, subHeaderY, wFromM - 4f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Hrs.", xToH + wToH / 2f, subHeaderY, wToH - 4f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Mts.", xToM + wToM / 2f, subHeaderY, wToM - 4f, 12f, textPaint)
 
                 // Multi-line headers
-                textPaint.textSize = 9f
                 val l1 = tableTop + 14f
-                val l2 = tableTop + 25.5f
-                val l3 = tableTop + 37f
+                val l2 = tableTop + 27.5f
+                val l3 = tableTop + 41f
 
-                canvas.drawText("No. of", xHours + wHours / 2f, l1, textPaint)
-                canvas.drawText("Extra", xHours + wHours / 2f, l2, textPaint)
-                canvas.drawText("Hours", xHours + wHours / 2f, l3, textPaint)
+                drawFittedCenteredText(canvas, "No. of", xHours + wHours / 2f, l1, wHours - 4f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Extra", xHours + wHours / 2f, l2, wHours - 4f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Hours", xHours + wHours / 2f, l3, wHours - 4f, 12f, textPaint)
 
-                textPaint.textSize = 9.5f
-                canvas.drawText("Rate", xRate + wRate / 2f, midSingleHeaderY, textPaint)
-                canvas.drawText("Amount", xAmount + wAmount / 2f, midSingleHeaderY, textPaint)
+                drawFittedCenteredText(canvas, "Rate", xRate + wRate / 2f, midSingleHeaderY, wRate - 4f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Amount", xAmount + wAmount / 2f, midSingleHeaderY, wAmount - 6f, 12f, textPaint)
 
-                textPaint.textSize = 9f
-                canvas.drawText("Signature of the", xSigHead + wSigHead / 2f, l1, textPaint)
-                canvas.drawText("Head-", xSigHead + wSigHead / 2f, l2, textPaint)
-                canvas.drawText("Watchman", xSigHead + wSigHead / 2f, l3, textPaint)
+                drawFittedCenteredText(canvas, "Signature of the", xSigHead + wSigHead / 2f, l1, wSigHead - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Head-", xSigHead + wSigHead / 2f, l2, wSigHead - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Watchman", xSigHead + wSigHead / 2f, l3, wSigHead - 6f, 12f, textPaint)
 
-                canvas.drawText("Signature of", xSigClerk + wSigClerk / 2f, l1, textPaint)
-                canvas.drawText("the Office", xSigClerk + wSigClerk / 2f, l2, textPaint)
-                canvas.drawText("Clerk", xSigClerk + wSigClerk / 2f, l3, textPaint)
+                drawFittedCenteredText(canvas, "Signature of", xSigClerk + wSigClerk / 2f, l1, wSigClerk - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "the Office", xSigClerk + wSigClerk / 2f, l2, wSigClerk - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Clerk", xSigClerk + wSigClerk / 2f, l3, wSigClerk - 6f, 12f, textPaint)
 
-                canvas.drawText("Counter Signature of the", xSigCounter + wSigCounter / 2f, l1, textPaint)
-                canvas.drawText("Head of Department /", xSigCounter + wSigCounter / 2f, l2, textPaint)
-                canvas.drawText("Section", xSigCounter + wSigCounter / 2f, l3, textPaint)
+                drawFittedCenteredText(canvas, "Counter Signature of the", xSigCounter + wSigCounter / 2f, l1, wSigCounter - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Head of Department /", xSigCounter + wSigCounter / 2f, l2, wSigCounter - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Section", xSigCounter + wSigCounter / 2f, l3, wSigCounter - 6f, 12f, textPaint)
 
                 // Always draw 15 bordered rows (filled rows + blank rows)
                 textPaint.typeface = tiroFont
@@ -1788,10 +1797,10 @@ object PdfGeneratorService {
                     drawFittedCenteredText(
                         canvas = canvas,
                         text = summaryLine,
-                        centerX = 430f,
-                        baselineY = tableBottom + 20f,
-                        maxWidth = 560f,
-                        baseSize = 11f,
+                        centerX = 400f,
+                        baselineY = tableBottom + 21f,
+                        maxWidth = 740f,
+                        baseSize = 12f,
                         paint = textPaint
                     )
                 }
@@ -1926,8 +1935,8 @@ object PdfGeneratorService {
                     includeFromAccountsLine = false
                 )
 
-                val hTop = 21f
-                val hBot = 21f
+                val hTop = 22f
+                val hBot = 22f
                 val totalHeaderH = hTop + hBot
                 val rowH = 21f
                 val totalTableH = totalHeaderH + (rowsPerPage * rowH)
@@ -1946,27 +1955,27 @@ object PdfGeneratorService {
                 // Sub-column line (From | To)
                 canvas.drawLine(xShiftTo, tableTop + hTop, xShiftTo, tableBottom, strokePaint)
 
-                // Headers
+                // Headers (12f Bold, auto-fitted safely inside column bounds)
                 textPaint.typeface = tiroBoldFont
-                textPaint.textSize = 10.5f
+                textPaint.textSize = 12f
                 textPaint.textAlign = Paint.Align.CENTER
 
-                val midSingleHeaderY = tableTop + (totalHeaderH / 2f) + 3.5f
-                canvas.drawText("Date", xDate + wDate / 2f, midSingleHeaderY, textPaint)
-                canvas.drawText("Name", xName + wName / 2f, midSingleHeaderY, textPaint)
+                val midSingleHeaderY = tableTop + (totalHeaderH / 2f) + 4f
+                drawFittedCenteredText(canvas, "Date", xDate + wDate / 2f, midSingleHeaderY, wDate - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Name", xName + wName / 2f, midSingleHeaderY, wName - 8f, 12f, textPaint)
 
-                canvas.drawText("Shift", xShiftFrom + (wShiftFrom + wShiftTo) / 2f, tableTop + 14.5f, textPaint)
-                val subHeaderY = tableTop + hTop + 14.5f
-                canvas.drawText("From", xShiftFrom + wShiftFrom / 2f, subHeaderY, textPaint)
-                canvas.drawText("To", xShiftTo + wShiftTo / 2f, subHeaderY, textPaint)
+                drawFittedCenteredText(canvas, "Shift", xShiftFrom + (wShiftFrom + wShiftTo) / 2f, tableTop + 15.5f, wShiftFrom + wShiftTo - 6f, 12f, textPaint)
+                val subHeaderY = tableTop + hTop + 15.5f
+                drawFittedCenteredText(canvas, "From", xShiftFrom + wShiftFrom / 2f, subHeaderY, wShiftFrom - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "To", xShiftTo + wShiftTo / 2f, subHeaderY, wShiftTo - 6f, 12f, textPaint)
 
-                canvas.drawText("Overtime", xHours + wHours / 2f, tableTop + 16f, textPaint)
-                canvas.drawText("Duty Hours", xHours + wHours / 2f, tableTop + 31f, textPaint)
+                drawFittedCenteredText(canvas, "Overtime", xHours + wHours / 2f, tableTop + 16.5f, wHours - 6f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "Duty Hours", xHours + wHours / 2f, tableTop + 32.5f, wHours - 6f, 12f, textPaint)
 
-                canvas.drawText("Extra Duty / whether", xReason + wReason / 2f, tableTop + 16f, textPaint)
-                canvas.drawText("extra shift reason", xReason + wReason / 2f, tableTop + 31f, textPaint)
+                drawFittedCenteredText(canvas, "Extra Duty / whether", xReason + wReason / 2f, tableTop + 16.5f, wReason - 8f, 12f, textPaint)
+                drawFittedCenteredText(canvas, "extra shift reason", xReason + wReason / 2f, tableTop + 32.5f, wReason - 8f, 12f, textPaint)
 
-                canvas.drawText("Amount", xAmount + wAmount / 2f, midSingleHeaderY, textPaint)
+                drawFittedCenteredText(canvas, "Amount", xAmount + wAmount / 2f, midSingleHeaderY, wAmount - 6f, 12f, textPaint)
 
                 // Always draw 15 bordered rows (filled rows + blank rows)
                 textPaint.typeface = tiroFont
@@ -2044,9 +2053,9 @@ object PdfGeneratorService {
                         canvas = canvas,
                         text = summaryLine,
                         centerX = centerX,
-                        baselineY = tableBottom + 18f,
-                        maxWidth = contentWidth - 40f,
-                        baseSize = 10.5f,
+                        baselineY = tableBottom + 19f,
+                        maxWidth = contentWidth - 24f,
+                        baseSize = 12f,
                         paint = textPaint
                     )
                 }
