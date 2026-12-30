@@ -1711,18 +1711,26 @@ object PdfGeneratorService {
                 for (rowIdx in 0 until rowsPerPage) {
                     val row = pageRows.getOrNull(rowIdx)
                     if (row != null) {
-                        val textY = curY + 14.2f
-                        textPaint.textSize = 9.5f
+                        val textY = curY + 15.0f
+                        textPaint.textSize = 12f
                         textPaint.textAlign = Paint.Align.CENTER
 
-                        canvas.drawText(row.date, xDate + wDate / 2f, textY, textPaint)
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = row.date,
+                            centerX = xDate + wDate / 2f,
+                            baselineY = textY,
+                            maxWidth = wDate - 6f,
+                            baseSize = 12f,
+                            paint = textPaint
+                        )
                         drawFittedCenteredText(
                             canvas = canvas,
                             text = row.otPurposeText,
                             centerX = xPurpose + wPurpose / 2f,
                             baselineY = textY,
                             maxWidth = wPurpose - 8f,
-                            baseSize = 9.5f,
+                            baseSize = 12f,
                             paint = textPaint
                         )
                         canvas.drawText(row.fromHrs, xFromH + wFromH / 2f, textY, textPaint)
@@ -1742,8 +1750,24 @@ object PdfGeneratorService {
                         } else {
                             "₹${String.format(Locale.US, "%.1f", rowOtRate)}"
                         }
-                        canvas.drawText(rowHourlyRateStr, xRate + wRate / 2f, textY, textPaint)
-                        canvas.drawText(rowAmtStr, xAmount + wAmount / 2f, textY, textPaint)
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = rowHourlyRateStr,
+                            centerX = xRate + wRate / 2f,
+                            baselineY = textY,
+                            maxWidth = wRate - 4f,
+                            baseSize = 12f,
+                            paint = textPaint
+                        )
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = rowAmtStr,
+                            centerX = xAmount + wAmount / 2f,
+                            baselineY = textY,
+                            maxWidth = wAmount - 6f,
+                            baseSize = 12f,
+                            paint = textPaint
+                        )
                     }
 
                     curY += rowH
@@ -1950,18 +1974,26 @@ object PdfGeneratorService {
                 for (rowIdx in 0 until rowsPerPage) {
                     val row = pageRows.getOrNull(rowIdx)
                     if (row != null) {
-                        val textY = curY + 14.2f
-                        textPaint.textSize = 10f
+                        val textY = curY + 14.5f
+                        textPaint.textSize = 12f
                         textPaint.textAlign = Paint.Align.CENTER
 
-                        canvas.drawText(row.date, xDate + wDate / 2f, textY, textPaint)
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = row.date,
+                            centerX = xDate + wDate / 2f,
+                            baselineY = textY,
+                            maxWidth = wDate - 6f,
+                            baseSize = 12f,
+                            paint = textPaint
+                        )
                         drawFittedCenteredText(
                             canvas = canvas,
                             text = row.absentOrTargetName,
                             centerX = xName + wName / 2f,
                             baselineY = textY,
                             maxWidth = wName - 10f,
-                            baseSize = 10f,
+                            baseSize = 12f,
                             paint = textPaint
                         )
                         canvas.drawText("${row.fromHrs}:${row.fromMts}", xShiftFrom + wShiftFrom / 2f, textY, textPaint)
@@ -1973,7 +2005,7 @@ object PdfGeneratorService {
                             centerX = xReason + wReason / 2f,
                             baselineY = textY,
                             maxWidth = wReason - 10f,
-                            baseSize = 10f,
+                            baseSize = 12f,
                             paint = textPaint
                         )
                         val rowFoodRate = AllowanceRateStore.resolveFoodRate(row.date, bundle.employeeName, foodRate, dateRateOverrides)
@@ -1982,7 +2014,15 @@ object PdfGeneratorService {
                         } else {
                             "₹${String.format(Locale.US, "%.1f", rowFoodRate)}"
                         }
-                        canvas.drawText(rowFoodAmtStr, xAmount + wAmount / 2f, textY, textPaint)
+                        drawFittedCenteredText(
+                            canvas = canvas,
+                            text = rowFoodAmtStr,
+                            centerX = xAmount + wAmount / 2f,
+                            baselineY = textY,
+                            maxWidth = wAmount - 6f,
+                            baseSize = 12f,
+                            paint = textPaint
+                        )
                     }
 
                     curY += rowH
