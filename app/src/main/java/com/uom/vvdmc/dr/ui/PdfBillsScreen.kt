@@ -15,6 +15,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.uom.vvdmc.dr.ui.theme.isAppDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -1177,194 +1178,225 @@ private fun MonthlyPdfBillCard(
     val buttonBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
     val badgeBg = if (isDark) Color(0xFF0D3B5E) else Color(0xFFE3F2FD)
     val badgeText = if (isDark) Color(0xFF4FC3F7) else Color(0xFF1565C0)
-    val innerCardBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFF3F4F6)
-    val iconBoxBg = if (isDark) MaterialTheme.colorScheme.surface else Color.White
+    val iconBoxBg = leadingTint.copy(alpha = if (isDark) 0.22f else 0.12f)
+    val shareBg = if (isDark) Color(0xFF2D1E36) else Color(0xFFF3E5F5)
+    val shareFg = if (isDark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
+    val saveBg = if (isDark) Color(0xFF0E344D) else Color(0xFFE0F2FE)
+    val saveFg = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+    val cardBorderColor = if (isDark) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    } else {
+        Color(0xFFE7ECF3)
+    }
+    val dividerColor = if (isDark) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    } else {
+        Color(0xFFF1F5F9)
+    }
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable {
                 AppHaptics.trigger(context)
                 onViewPdf()
             },
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, cardBorderColor)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .height(IntrinsicSize.Min)
         ) {
-            // Month Header Row: "December 2026" + "1 Day · 2 Pages" pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(leadingTint)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text(
-                    text = monthTitle,
-                    fontSize = 18.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = badgeBg
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = summaryBadge,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = badgeText,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
-                }
-            }
-
-            // Inner Soft Gray Card matching reference screenshot
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                color = innerCardBg
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    // File Row: Icon Box + Title & Subtitle + Chevron
-                    Row(
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(iconBoxBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = leadingTint,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = monthTitle,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 6.dp)
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = badgeBg
+                            ) {
+                                Text(
+                                    text = summaryBadge,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = badgeText,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = cardTitle,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = cardSubtitle,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = dividerColor)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = buttonBg,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
                             .clickable {
                                 AppHaptics.trigger(context)
                                 onViewPdf()
-                            },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            }
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(iconBoxBg),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = leadingIcon,
-                                contentDescription = null,
-                                tint = leadingTint,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = cardTitle,
-                                fontSize = 15.sp,
-                                lineHeight = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = cardSubtitle,
-                                fontSize = 12.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    // Action Row: View PDF pill button + Share + Download icon buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                onViewPdf()
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = buttonBg,
-                                contentColor = Color.White
-                            )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Visibility,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = "View PDF",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
+                    }
 
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = shareBg,
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(9.dp))
                                 .clickable {
                                     AppHaptics.trigger(context)
                                     onSharePdf()
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = iconBoxBg
+                                }
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Share,
                                     contentDescription = "Share PDF",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = shareFg,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Share",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = shareFg,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
 
                         Surface(
+                            shape = RoundedCornerShape(9.dp),
+                            color = saveBg,
                             modifier = Modifier
-                                .size(46.dp)
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(9.dp))
                                 .clickable {
                                     AppHaptics.trigger(context)
                                     onDownloadPdf()
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = iconBoxBg
+                                }
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Icon(
                                     imageVector = Icons.Default.Download,
                                     contentDescription = "Download PDF",
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = saveFg,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Save",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = saveFg,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
@@ -1399,121 +1431,165 @@ private fun PdfEmployeeSelectorCard(
     val canGoPrev = currentIndex > 0
     val canGoNext = currentIndex < switcherOptions.lastIndex
 
+    val isDark = isAppDarkTheme()
+    val switcherBorder = if (isDark) cardBorderColor else Color(0xFFE2E8F0)
+    val switcherAvatarBg = if (isDark) avatarBg else Color(0xFFE0F2FE)
+    val empInitials = remember(selectedEmployee, isCombinedSelected) {
+        if (isCombinedSelected) {
+            ""
+        } else {
+            EmployeeNameMapper.toEnglishDisplayName(selectedEmployee)
+                .trim()
+                .split(Regex("\\s+"))
+                .filter { it.isNotBlank() }
+                .take(2)
+                .mapNotNull { part -> part.firstOrNull { ch -> ch.isLetter() }?.uppercaseChar() }
+                .joinToString("")
+        }
+    }
+
     Box(modifier = Modifier.fillMaxWidth()) {
+        // N4 Minimal Underline Name Card + Photo (matches AllowanceScreen)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            border = BorderStroke(1.dp, cardBorderColor)
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+            border = BorderStroke(1.dp, switcherBorder)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(
-                    onClick = {
-                        if (canGoPrev) {
-                            AppHaptics.trigger(context)
-                            onSelectEmployee(switcherOptions[currentIndex - 1])
-                        }
-                    },
-                    enabled = canGoPrev,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "Previous Employee",
-                        tint = if (canGoPrev) accentBlue else labelMuted.copy(alpha = 0.3f)
-                    )
-                }
-
-                var fittedNameSize by remember(selectedEmployee) { mutableFloatStateOf(16.5f) }
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable {
-                            AppHaptics.trigger(context)
-                            onExpandChange(true)
-                        }
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(avatarBg),
-                        contentAlignment = Alignment.Center
+                    IconButton(
+                        onClick = {
+                            if (canGoPrev) {
+                                AppHaptics.trigger(context)
+                                onSelectEmployee(switcherOptions[currentIndex - 1])
+                            }
+                        },
+                        enabled = canGoPrev,
+                        modifier = Modifier.size(32.dp)
                     ) {
-                        when {
-                            isCombinedSelected -> {
-                                Icon(
-                                    imageVector = Icons.Default.Groups,
-                                    contentDescription = "All Employees",
-                                    tint = accentBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            employeePhoto != null -> {
-                                Image(
-                                    bitmap = employeePhoto,
-                                    contentDescription = selectedEmployee,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            else -> {
-                                Icon(
-                                    imageVector = Icons.Outlined.Person,
-                                    contentDescription = null,
-                                    tint = accentBlue,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Previous Employee",
+                            tint = if (canGoPrev) accentBlue else labelMuted.copy(alpha = 0.3f),
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Text(
-                        text = selectedEmployee,
-                        fontSize = fittedNameSize.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                        onTextLayout = { layoutResult ->
-                            if (layoutResult.hasVisualOverflow && fittedNameSize > 13.5f) {
-                                fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(13.5f)
+                    var fittedNameSize by remember(selectedEmployee) { mutableFloatStateOf(16.5f) }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onExpandChange(true)
+                            }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, accentBlue, CircleShape)
+                                .background(switcherAvatarBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                isCombinedSelected -> {
+                                    Icon(
+                                        imageVector = Icons.Default.Groups,
+                                        contentDescription = "All Employees",
+                                        tint = accentBlue,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                employeePhoto != null -> {
+                                    Image(
+                                        bitmap = employeePhoto,
+                                        contentDescription = selectedEmployee,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                empInitials.isNotEmpty() -> {
+                                    Text(
+                                        text = empInitials,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = accentBlue,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                else -> {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Person,
+                                        contentDescription = null,
+                                        tint = accentBlue,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
-                    )
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Text(
+                            text = selectedEmployee,
+                            fontSize = fittedNameSize.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                            onTextLayout = { layoutResult ->
+                                if (layoutResult.hasVisualOverflow && fittedNameSize > 13.5f) {
+                                    fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(13.5f)
+                                }
+                            }
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            if (canGoNext) {
+                                AppHaptics.trigger(context)
+                                onSelectEmployee(switcherOptions[currentIndex + 1])
+                            }
+                        },
+                        enabled = canGoNext,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Next Employee",
+                            tint = if (canGoNext) accentBlue else labelMuted.copy(alpha = 0.3f),
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
 
-                IconButton(
-                    onClick = {
-                        if (canGoNext) {
-                            AppHaptics.trigger(context)
-                            onSelectEmployee(switcherOptions[currentIndex + 1])
-                        }
-                    },
-                    enabled = canGoNext,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = "Next Employee",
-                        tint = if (canGoNext) accentBlue else labelMuted.copy(alpha = 0.3f)
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .width(48.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                        .background(accentBlue)
+                )
             }
         }
 

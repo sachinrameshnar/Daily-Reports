@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -427,163 +428,193 @@ fun PublicHolidaySpecialLeaveSection(
                         var fittedNameSize by remember(selectedMember.id) { mutableFloatStateOf(16.5f) }
                         val displayName = EmployeeNameMapper.toEnglishDisplayName(selectedMember.fullName)
 
+                        val switcherAccent = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+                        val switcherBorder = if (isDark) cardBorder else Color(0xFFE2E8F0)
+                        val switcherAvatarBg = if (isDark) blueSoftBg else Color(0xFFE0F2FE)
+                        val empInitials = remember(displayName) {
+                            displayName
+                                .trim()
+                                .split(Regex("\\s+"))
+                                .filter { it.isNotBlank() }
+                                .take(2)
+                                .mapNotNull { part -> part.firstOrNull { ch -> ch.isLetter() }?.uppercaseChar() }
+                                .joinToString("")
+                        }
+
+                        // N4 Minimal Underline Name Card + Photo (matches AllowanceScreen)
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            border = BorderStroke(1.dp, cardBorder)
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+                            border = BorderStroke(1.dp, switcherBorder)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // Previous Employee Stepper Arrow
-                                IconButton(
-                                    onClick = {
-                                        if (currentEmpIndex > 0) {
-                                            AppHaptics.trigger(context)
-                                            selectedEmployeeId = staffMembers[currentEmpIndex - 1].id
-                                            duplicateBannerMessage = null
-                                        }
-                                    },
-                                    enabled = currentEmpIndex > 0,
-                                    modifier = Modifier.size(32.dp)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                        contentDescription = "Previous Employee",
-                                        tint = if (currentEmpIndex > 0) navyPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                                    )
+                                    // Previous Employee Stepper Arrow
+                                    IconButton(
+                                        onClick = {
+                                            if (currentEmpIndex > 0) {
+                                                AppHaptics.trigger(context)
+                                                selectedEmployeeId = staffMembers[currentEmpIndex - 1].id
+                                                duplicateBannerMessage = null
+                                            }
+                                        },
+                                        enabled = currentEmpIndex > 0,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                            contentDescription = "Previous Employee",
+                                            tint = if (currentEmpIndex > 0) switcherAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    AppHaptics.trigger(context)
+                                                    empMenuExpanded = true
+                                                }
+                                                .padding(vertical = 2.dp, horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .clip(CircleShape)
+                                                    .border(1.5.dp, switcherAccent, CircleShape)
+                                                    .background(switcherAvatarBg),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (empPhoto != null) {
+                                                    Image(
+                                                        bitmap = empPhoto,
+                                                        contentDescription = displayName,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else if (empInitials.isNotEmpty()) {
+                                                    Text(
+                                                        text = empInitials,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = switcherAccent,
+                                                        maxLines = 1,
+                                                        softWrap = false
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Person,
+                                                        contentDescription = null,
+                                                        tint = switcherAccent,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.width(10.dp))
+
+                                            Text(
+                                                text = displayName,
+                                                fontSize = fittedNameSize.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                                onTextLayout = { layoutResult ->
+                                                    if (layoutResult.hasVisualOverflow && fittedNameSize > 13.5f) {
+                                                        fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(13.5f)
+                                                    }
+                                                }
+                                            )
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = empMenuExpanded,
+                                            onDismissRequest = { empMenuExpanded = false }
+                                        ) {
+                                            staffMembers.forEach { emp ->
+                                                val empNo = emp.employeeNo.ifBlank { emp.id }
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Column {
+                                                            Text(
+                                                                text = EmployeeNameMapper.toEnglishDisplayName(emp.fullName),
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                fontSize = 13.5.sp
+                                                            )
+                                                            Text(
+                                                                text = "Emp No: $empNo",
+                                                                fontSize = 11.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    },
+                                                    trailingIcon = {
+                                                        if (emp.id == selectedMember.id) {
+                                                            Icon(Icons.Default.Check, contentDescription = null, tint = switcherAccent)
+                                                        }
+                                                    },
+                                                    onClick = {
+                                                        AppHaptics.trigger(context)
+                                                        selectedEmployeeId = emp.id
+                                                        empMenuExpanded = false
+                                                        duplicateBannerMessage = null
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    // Next Employee Stepper Arrow
+                                    IconButton(
+                                        onClick = {
+                                            if (currentEmpIndex < staffMembers.lastIndex) {
+                                                AppHaptics.trigger(context)
+                                                selectedEmployeeId = staffMembers[currentEmpIndex + 1].id
+                                                duplicateBannerMessage = null
+                                            }
+                                        },
+                                        enabled = currentEmpIndex < staffMembers.lastIndex,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Next Employee",
+                                            tint = if (currentEmpIndex < staffMembers.lastIndex) switcherAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                 }
 
                                 Box(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 4.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .clickable {
-                                                AppHaptics.trigger(context)
-                                                empMenuExpanded = true
-                                            }
-                                            .padding(vertical = 4.dp, horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(CircleShape)
-                                                .background(blueSoftBg),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (empPhoto != null) {
-                                                Image(
-                                                    bitmap = empPhoto,
-                                                    contentDescription = displayName,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize()
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Default.Person,
-                                                    contentDescription = null,
-                                                    tint = navyPrimary,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Spacer(modifier = Modifier.width(8.dp))
-
-                                        Text(
-                                            text = displayName,
-                                            fontSize = fittedNameSize.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                            onTextLayout = { layoutResult ->
-                                                if (layoutResult.hasVisualOverflow && fittedNameSize > 13.5f) {
-                                                    fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(13.5f)
-                                                }
-                                            }
-                                        )
-
-                                        Spacer(modifier = Modifier.width(4.dp))
-
-                                        Icon(
-                                            imageVector = Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "Select Staff",
-                                            tint = if (isDark) Color(0xFF90CAF9) else navyPrimary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-
-                                    DropdownMenu(
-                                        expanded = empMenuExpanded,
-                                        onDismissRequest = { empMenuExpanded = false }
-                                    ) {
-                                        staffMembers.forEach { emp ->
-                                            val empNo = emp.employeeNo.ifBlank { emp.id }
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Column {
-                                                        Text(
-                                                            text = EmployeeNameMapper.toEnglishDisplayName(emp.fullName),
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            fontSize = 13.5.sp
-                                                        )
-                                                        Text(
-                                                            text = "Emp No: $empNo",
-                                                            fontSize = 11.sp,
-                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                        )
-                                                    }
-                                                },
-                                                trailingIcon = {
-                                                    if (emp.id == selectedMember.id) {
-                                                        Icon(Icons.Default.Check, contentDescription = null, tint = navyPrimary)
-                                                    }
-                                                },
-                                                onClick = {
-                                                    AppHaptics.trigger(context)
-                                                    selectedEmployeeId = emp.id
-                                                    empMenuExpanded = false
-                                                    duplicateBannerMessage = null
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-
-                                // Next Employee Stepper Arrow
-                                IconButton(
-                                    onClick = {
-                                        if (currentEmpIndex < staffMembers.lastIndex) {
-                                            AppHaptics.trigger(context)
-                                            selectedEmployeeId = staffMembers[currentEmpIndex + 1].id
-                                            duplicateBannerMessage = null
-                                        }
-                                    },
-                                    enabled = currentEmpIndex < staffMembers.lastIndex,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Next Employee",
-                                        tint = if (currentEmpIndex < staffMembers.lastIndex) navyPrimary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
-                                    )
-                                }
+                                        .width(48.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                        .background(switcherAccent)
+                                )
                             }
                         }
 

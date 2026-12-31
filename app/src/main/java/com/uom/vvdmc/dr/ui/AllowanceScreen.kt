@@ -20,16 +20,20 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.uom.vvdmc.dr.ui.theme.isAppDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +55,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.Button
@@ -81,9 +87,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -603,15 +613,10 @@ fun AllowanceScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // 1. Swipeable Hero Allowance Summary Card at Top (Monthly <-> Yearly)
-            val heroGradient = if (isDark) {
-                Brush.verticalGradient(listOf(Color(0xFF17273C), Color(0xFF121E2E)))
-            } else {
-                Brush.verticalGradient(listOf(Color(0xFFF1F6FF), Color(0xFFEAF2FF)))
-            }
             val heroBorder = if (isDark) {
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
             } else {
-                Color(0xFFE2ECFA)
+                Color(0xFFD8E4F2)
             }
             val paidBg = if (isDark) Color(0xFF143320) else Color(0xFFEBF7EE)
             val paidText = if (isDark) Color(0xFF81C784) else Color(0xFF237A32)
@@ -647,30 +652,7 @@ fun AllowanceScreen(
                         paidCount = displayPaidCount,
                         unpaidCount = displayUnpaidCount,
                         countUnit = countUnit,
-                        onCardClick = {
-                            AppHaptics.trigger(context)
-                            if (isYearlyPage) {
-                                PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
-                                    context = context,
-                                    reports = reports,
-                                    year = selectedYear,
-                                    otRate = otRate,
-                                    foodRate = foodRate,
-                                    employeeNameFilter = normalizedLockedEmployee
-                                )
-                            } else {
-                                val targetMonthReports = monthReports.ifEmpty { reports }
-                                PdfGeneratorService.generateAndOpenOtAllowancePdf(
-                                    context = context,
-                                    reports = targetMonthReports,
-                                    otRate = otRate,
-                                    employeeName = normalizedLockedEmployee
-                                )
-                            }
-                        },
-                        heroGradient = heroGradient,
                         heroBorder = heroBorder,
-                        accentBlue = accentBlue,
                         labelMuted = labelMuted,
                         paidBg = paidBg,
                         paidText = paidText,
@@ -682,10 +664,8 @@ fun AllowanceScreen(
                 HeroPagerIndicatorDots(
                     pageCount = heroPagerState.pageCount,
                     currentPage = heroPagerState.currentPage,
-                    labels = listOf("Monthly", "Yearly"),
                     activeColor = accentBlue,
                     inactiveColor = labelMuted.copy(alpha = 0.30f),
-                    labelMuted = labelMuted,
                     onSelectPage = { targetPage ->
                         AppHaptics.trigger(context)
                         coroutineScope.launch {
@@ -720,110 +700,144 @@ fun AllowanceScreen(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Swipeable Employee Card (Swipe left/right or tap < / >)
+                        // Swipeable Employee Card (N4 Minimal Underline Name Card + Photo)
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                            border = BorderStroke(1.dp, cardBorderColor)
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+                            border = BorderStroke(1.dp, if (isDark) cardBorderColor else Color(0xFFE2E8F0))
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        if (empPage > 0) {
-                                            AppHaptics.trigger(context)
-                                            coroutineScope.launch {
-                                                empPagerState.animateScrollToPage(empPage - 1)
-                                            }
-                                        }
-                                    },
-                                    enabled = empPage > 0,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                        contentDescription = "Previous Employee",
-                                        tint = if (empPage > 0) accentBlue else labelMuted.copy(alpha = 0.3f)
-                                    )
-                                }
-
-                                val empPhoto = findPhotoForEmployee(pageEmployee)
-                                var fittedNameSize by remember(pageEmployee) { mutableFloatStateOf(16.5f) }
                                 Row(
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(avatarBg),
-                                        contentAlignment = Alignment.Center
+                                    IconButton(
+                                        onClick = {
+                                            if (empPage > 0) {
+                                                AppHaptics.trigger(context)
+                                                coroutineScope.launch {
+                                                    empPagerState.animateScrollToPage(empPage - 1)
+                                                }
+                                            }
+                                        },
+                                        enabled = empPage > 0,
+                                        modifier = Modifier.size(32.dp)
                                     ) {
-                                        if (empPhoto != null) {
-                                            Image(
-                                                bitmap = empPhoto,
-                                                contentDescription = pageEmployee,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize()
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Outlined.Person,
-                                                contentDescription = null,
-                                                tint = accentBlue,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                            contentDescription = "Previous Employee",
+                                            tint = if (empPage > 0) accentBlue else labelMuted.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(24.dp)
+                                        )
                                     }
 
-                                    Spacer(modifier = Modifier.width(8.dp))
-
-                                    Text(
-                                        text = pageEmployee,
-                                        fontSize = fittedNameSize.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                        onTextLayout = { layoutResult ->
-                                            if (layoutResult.hasVisualOverflow && fittedNameSize > 13.5f) {
-                                                fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(13.5f)
+                                    val empPhoto = findPhotoForEmployee(pageEmployee)
+                                    val empInitials = remember(pageEmployee) {
+                                        EmployeeNameMapper.toEnglishDisplayName(pageEmployee)
+                                            .trim()
+                                            .split(Regex("\\s+"))
+                                            .filter { it.isNotBlank() }
+                                            .take(2)
+                                            .mapNotNull { part -> part.firstOrNull { ch -> ch.isLetter() }?.uppercaseChar() }
+                                            .joinToString("")
+                                    }
+                                    var fittedNameSize by remember(pageEmployee) { mutableFloatStateOf(16.5f) }
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .border(1.5.dp, accentBlue, CircleShape)
+                                                .background(if (isDark) avatarBg else Color(0xFFE0F2FE)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (empPhoto != null) {
+                                                Image(
+                                                    bitmap = empPhoto,
+                                                    contentDescription = pageEmployee,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else if (empInitials.isNotEmpty()) {
+                                                Text(
+                                                    text = empInitials,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = accentBlue,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Outlined.Person,
+                                                    contentDescription = null,
+                                                    tint = accentBlue,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
                                             }
                                         }
-                                    )
+
+                                        Spacer(modifier = Modifier.width(10.dp))
+
+                                        Text(
+                                            text = pageEmployee,
+                                            fontSize = fittedNameSize.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                            onTextLayout = { layoutResult ->
+                                                if (layoutResult.hasVisualOverflow && fittedNameSize > 13.5f) {
+                                                    fittedNameSize = (fittedNameSize - 0.5f).coerceAtLeast(13.5f)
+                                                }
+                                            }
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = {
+                                            if (empPage < employeeOptions.lastIndex) {
+                                                AppHaptics.trigger(context)
+                                                coroutineScope.launch {
+                                                    empPagerState.animateScrollToPage(empPage + 1)
+                                                }
+                                            }
+                                        },
+                                        enabled = empPage < employeeOptions.lastIndex,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = "Next Employee",
+                                            tint = if (empPage < employeeOptions.lastIndex) accentBlue else labelMuted.copy(alpha = 0.3f),
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                 }
 
-                                IconButton(
-                                    onClick = {
-                                        if (empPage < employeeOptions.lastIndex) {
-                                            AppHaptics.trigger(context)
-                                            coroutineScope.launch {
-                                                empPagerState.animateScrollToPage(empPage + 1)
-                                            }
-                                        }
-                                    },
-                                    enabled = empPage < employeeOptions.lastIndex,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = "Next Employee",
-                                        tint = if (empPage < employeeOptions.lastIndex) accentBlue else labelMuted.copy(alpha = 0.3f)
-                                    )
-                                }
+                                Box(
+                                    modifier = Modifier
+                                        .width(48.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
+                                        .background(accentBlue)
+                                )
                             }
                         }
 
@@ -921,6 +935,7 @@ private fun EmployeeAllowanceBreakdownContent(
                     isPaid = isPaid,
                     paidDate = paidDate,
                     isReadOnly = isReadOnly,
+                    isFood = isFoodCard,
                     onTogglePaid = { onTogglePaid(item) },
                     onCardClick = {
                         if (monthReports.isNotEmpty()) {
@@ -982,6 +997,7 @@ private fun EmployeeAllowanceBreakdownContent(
                 isPaid = isAllOtPaid,
                 paidDate = null,
                 isReadOnly = true,
+                isFood = false,
                 statusTextOverride = "${yearlyStats.otPaidMonths}/${yearlyStats.monthsCount} PAID",
                 onTogglePaid = {},
                 onCardClick = {
@@ -1005,6 +1021,7 @@ private fun EmployeeAllowanceBreakdownContent(
                 isPaid = isAllFoodPaid,
                 paidDate = null,
                 isReadOnly = true,
+                isFood = true,
                 statusTextOverride = "${yearlyStats.foodPaidMonths}/${yearlyStats.monthsCount} PAID",
                 onTogglePaid = {},
                 onCardClick = {
@@ -1470,14 +1487,11 @@ private data class YearlyAllowanceStats(
 private fun HeroPagerIndicatorDots(
     pageCount: Int,
     currentPage: Int,
-    labels: List<String>,
     activeColor: Color,
     inactiveColor: Color,
-    labelMuted: Color,
     onSelectPage: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeLabel = labels.getOrElse(currentPage) { "" }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1491,14 +1505,14 @@ private fun HeroPagerIndicatorDots(
                 .clickable {
                     onSelectPage(if (currentPage == 0) 1 else 0)
                 }
-                .padding(horizontal = 10.dp, vertical = 3.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             repeat(pageCount) { index ->
                 val isSelected = index == currentPage
                 val dotWidth by animateDpAsState(
-                    targetValue = if (isSelected) 20.dp else 6.dp,
+                    targetValue = if (isSelected) 24.dp else 6.dp,
                     animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
                     label = "hero_indicator_width_$index"
                 )
@@ -1514,23 +1528,6 @@ private fun HeroPagerIndicatorDots(
                         .background(dotColor)
                 )
             }
-            if (activeLabel.isNotBlank()) {
-                Spacer(modifier = Modifier.width(2.dp))
-                AnimatedContent(
-                    targetState = activeLabel,
-                    transitionSpec = {
-                        fadeIn(tween(200)) togetherWith fadeOut(tween(150))
-                    },
-                    label = "hero_indicator_label"
-                ) { label ->
-                    Text(
-                        text = "$label • Swipe",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = labelMuted
-                    )
-                }
-            }
         }
     }
 }
@@ -1544,10 +1541,7 @@ private fun AllowanceHeroSummaryCard(
     paidCount: Int,
     unpaidCount: Int,
     countUnit: String,
-    onCardClick: (() -> Unit)? = null,
-    heroGradient: Brush,
     heroBorder: Color,
-    accentBlue: Color,
     labelMuted: Color,
     paidBg: Color,
     paidText: Color,
@@ -1582,84 +1576,120 @@ private fun AllowanceHeroSummaryCard(
     val paidPercent = (animatedPaidFraction * 100f).roundToInt().coerceIn(0, 100)
     val pendingPercent = (100 - paidPercent).coerceIn(0, 100)
     val tabularStyle = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+    val isDark = isAppDarkTheme()
+    val bannerGradient = if (isDark) {
+        Brush.horizontalGradient(listOf(Color(0xFF0B1E33), Color(0xFF0F355C)))
+    } else {
+        Brush.horizontalGradient(listOf(Color(0xFF0E2A47), Color(0xFF01579B)))
+    }
+    val cardBorder = if (isDark) heroBorder else Color(0xFFD8E4F2)
 
+    // H4: Navy Header + Clean White Body
     Card(
-        modifier = if (onCardClick != null) {
-            Modifier.fillMaxWidth().clickable { onCardClick() }
-        } else {
-            Modifier.fillMaxWidth()
-        },
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
-        border = BorderStroke(1.dp, heroBorder)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.5.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, cardBorder)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(heroGradient)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Top Navy Gradient Banner with Animated Paid Ring
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(bannerGradient)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = headerTitle,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.5.sp,
-                        color = labelMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    Column(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(end = 8.dp)
-                    )
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = headerTitle,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp,
+                            color = Color(0xFFBAE6FD),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
 
-                    if (onCardClick != null) {
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onCardClick() },
-                            shape = RoundedCornerShape(8.dp),
-                            color = accentBlue.copy(alpha = 0.15f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PictureAsPdf,
-                                    contentDescription = null,
-                                    tint = accentBlue,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = "PDF Summary",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = accentBlue
+                        Text(
+                            text = "₹${formatInr(animatedTotalAmount)}.00",
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            style = tabularStyle,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    // Animated Circular Paid % Ring
+                    Box(
+                        modifier = Modifier.size(62.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val strokeW = 6.dp.toPx()
+                            val pad = strokeW / 2f
+                            val arcSize = Size(size.width - strokeW, size.height - strokeW)
+                            val topLeft = Offset(pad, pad)
+                            drawArc(
+                                color = Color.White.copy(alpha = 0.20f),
+                                startAngle = 0f,
+                                sweepAngle = 360f,
+                                useCenter = false,
+                                topLeft = topLeft,
+                                size = arcSize,
+                                style = Stroke(width = strokeW, cap = StrokeCap.Round)
+                            )
+                            if (animatedPaidFraction > 0.002f) {
+                                drawArc(
+                                    color = Color(0xFF4ADE80),
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * animatedPaidFraction,
+                                    useCenter = false,
+                                    topLeft = topLeft,
+                                    size = arcSize,
+                                    style = Stroke(width = strokeW, cap = StrokeCap.Round)
                                 )
                             }
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "$paidPercent%",
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                style = tabularStyle,
+                                lineHeight = 13.5.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Text(
+                                text = "PAID",
+                                fontSize = 7.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF86EFAC),
+                                letterSpacing = 0.4.sp,
+                                lineHeight = 8.5.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
 
-                Text(
-                    text = "₹${formatInr(animatedTotalAmount)}.00",
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = accentBlue,
-                    style = tabularStyle
-                )
-
+                // Full-width single-line rupees in words (keeps Monthly & Yearly card height identical)
                 AnimatedContent(
                     targetState = numberToIndianRupeesWords(totalAmount),
                     transitionSpec = {
@@ -1667,15 +1697,31 @@ private fun AllowanceHeroSummaryCard(
                     },
                     label = "allowance_total_words"
                 ) { words ->
+                    var fittedWordsSize by remember(words) { mutableFloatStateOf(11f) }
                     Text(
                         text = words,
-                        fontSize = 12.sp,
-                        color = labelMuted
+                        fontSize = fittedWordsSize.sp,
+                        color = Color.White.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                        onTextLayout = { layoutResult ->
+                            if (layoutResult.hasVisualOverflow && fittedWordsSize > 8.5f) {
+                                fittedWordsSize = (fittedWordsSize - 0.5f).coerceAtLeast(8.5f)
+                            }
+                        }
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(2.dp))
-
+            // Clean White (Surface) Body
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1688,11 +1734,11 @@ private fun AllowanceHeroSummaryCard(
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
                                 text = "Received / Paid",
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = paidText
                             )
@@ -1705,7 +1751,7 @@ private fun AllowanceHeroSummaryCard(
                             )
                             Text(
                                 text = "$paidCount $countUnit",
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 color = paidText
                             )
                         }
@@ -1719,11 +1765,11 @@ private fun AllowanceHeroSummaryCard(
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
                                 text = "Pending / Unpaid",
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = unpaidText
                             )
@@ -1736,7 +1782,7 @@ private fun AllowanceHeroSummaryCard(
                             )
                             Text(
                                 text = "$unpaidCount $countUnit",
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 color = unpaidText
                             )
                         }
@@ -1744,7 +1790,6 @@ private fun AllowanceHeroSummaryCard(
                 }
 
                 // Animated Paid vs Unpaid Progress Bar
-                Spacer(modifier = Modifier.height(4.dp))
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1756,7 +1801,7 @@ private fun AllowanceHeroSummaryCard(
                     ) {
                         Text(
                             text = "Paid vs Unpaid",
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = labelMuted
                         )
@@ -1780,7 +1825,7 @@ private fun AllowanceHeroSummaryCard(
                                     }
                                 }
                             },
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             style = tabularStyle
                         )
                     }
@@ -1822,12 +1867,29 @@ private fun AllowanceBreakdownCard(
     isReadOnly: Boolean,
     onTogglePaid: () -> Unit,
     onCardClick: () -> Unit = {},
-    statusTextOverride: String? = null
+    statusTextOverride: String? = null,
+    isFood: Boolean = false
 ) {
     val context = LocalContext.current
     val isDark = isAppDarkTheme()
-    val accentBlue = if (isDark) Color(0xFF64B5F6) else Color(0xFF1962B3)
-    val labelMuted = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF5A6778)
+    val accentBlue = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+    val typeAccent = if (isFood) {
+        if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+    } else {
+        accentBlue
+    }
+    val typeIconBg = if (isFood) {
+        if (isDark) Color(0xFF3E2414) else Color(0xFFFFF7ED)
+    } else {
+        if (isDark) Color(0xFF0E344D) else Color(0xFFE0F2FE)
+    }
+    val pdfChipBg = if (isDark) Color(0xFF14314A) else Color(0xFFEFF6FF)
+    val dividerColor = if (isDark) {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    } else {
+        Color(0xFFF1F5F9)
+    }
+    val labelMuted = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF64748B)
     val cardBorderColor = if (isDark) {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
     } else {
@@ -1853,6 +1915,12 @@ private fun AllowanceBreakdownCard(
         animationSpec = tween(durationMillis = 240),
         label = "allowance_badge_text"
     )
+    val tabularStyle = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+    val defaultStatusLabel = when {
+        isPaid -> "PAID"
+        isReadOnly -> "UNPAID"
+        else -> "MARK PAID"
+    }
 
     Card(
         modifier = Modifier
@@ -1867,123 +1935,190 @@ private fun AllowanceBreakdownCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         border = BorderStroke(1.dp, cardBorderColor)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .height(IntrinsicSize.Min)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(typeAccent)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(typeIconBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isFood) Icons.Default.Restaurant else Icons.Default.Schedule,
+                            contentDescription = if (isFood) "Food Allowance" else "OT Allowance",
+                            tint = typeAccent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = subtitle,
+                            fontSize = 11.sp,
+                            color = labelMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = bottomLeftText,
+                            fontSize = 11.sp,
+                            color = labelMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
-                        text = title,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
+                        text = "₹${formatInr(amount)}",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.onSurface,
+                        style = tabularStyle,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Icon(
-                        imageVector = Icons.Default.PictureAsPdf,
-                        contentDescription = "Open PDF",
-                        tint = accentBlue,
-                        modifier = Modifier.size(14.dp)
+                        softWrap = false
                     )
                 }
 
+                HorizontalDivider(color = dividerColor)
+
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = badgeBg,
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .then(if (!isReadOnly) Modifier.clickable {
-                                AppHaptics.trigger(context)
-                                onTogglePaid()
-                            } else Modifier)
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        AnimatedContent(
-                            targetState = isPaid to (statusTextOverride ?: if (isPaid) "PAID" else "UNPAID"),
-                            transitionSpec = {
-                                (fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f)) togetherWith
-                                    (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.85f))
-                            },
-                            label = "allowance_badge_content"
-                        ) { (paidState, badgeLabel) ->
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (paidState) {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Paid",
-                                        tint = badgeText,
-                                        modifier = Modifier.size(12.dp)
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = badgeBg,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .then(
+                                    if (!isReadOnly) {
+                                        Modifier.clickable {
+                                            AppHaptics.trigger(context)
+                                            onTogglePaid()
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                        ) {
+                            AnimatedContent(
+                                targetState = isPaid to (statusTextOverride ?: defaultStatusLabel),
+                                transitionSpec = {
+                                    (fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f)) togetherWith
+                                        (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.85f))
+                                },
+                                label = "allowance_badge_content"
+                            ) { (paidState, badgeLabel) ->
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (paidState) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Paid",
+                                            tint = badgeText,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = badgeLabel,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = badgeText,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
-                                Text(
-                                    text = badgeLabel,
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = badgeText,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
                             }
+                        }
+
+                        if (isPaid && !paidDate.isNullOrBlank()) {
+                            Text(
+                                text = paidDate,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = badgeText,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
-                    if (isPaid && !paidDate.isNullOrBlank()) {
-                        Text(
-                            text = paidDate,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = badgeText,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = pdfChipBg,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onCardClick()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = "Open PDF",
+                                tint = accentBlue,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "PDF",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = accentBlue,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
-            }
-
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = labelMuted
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = bottomLeftText,
-                    fontSize = 12.sp,
-                    color = labelMuted
-                )
-                Text(
-                    text = "₹${formatInr(amount)}",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
             }
         }
     }
