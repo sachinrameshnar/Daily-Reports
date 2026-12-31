@@ -85,10 +85,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.uom.vvdmc.dr.data.EmployeeNameMapper
 import com.uom.vvdmc.dr.data.FirestoreSyncManager
+import com.uom.vvdmc.dr.data.StaffRepository
 import com.uom.vvdmc.dr.model.DailyReport
 import com.uom.vvdmc.dr.pdf.PdfGeneratorService
 import com.uom.vvdmc.dr.reminder.DailyReminderHelper
 import com.uom.vvdmc.dr.reminder.ShiftWhatsAppFormatter
+import com.uom.vvdmc.dr.security.RoleAccessController
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 import java.time.Duration
@@ -113,8 +115,22 @@ fun ReportsListScreen(
     val context = LocalContext.current
     val syncStatus by FirestoreSyncManager.syncStatus.collectAsState()
     val settingsSyncVersion by FirestoreSyncManager.settingsSyncVersion.collectAsState()
+    val staffSyncVersion by FirestoreSyncManager.staffSyncVersion.collectAsState()
     val waLeadMinutes = remember(settingsSyncVersion) { DailyReminderHelper.getWaLeadMinutes(context) }
     val waLocationName = remember(settingsSyncVersion) { ShiftWhatsAppFormatter.getLocationName(context) }
+    val isEmployeeSession = remember(context) { RoleAccessController.isEmployeeSession(context) }
+    val currentEmployeeName = remember(context, isEmployeeSession, staffSyncVersion) {
+        if (!isEmployeeSession) {
+            null
+        } else {
+            val empId = RoleAccessController.currentEmployeeId(context)
+            if (empId.isNullOrBlank()) {
+                null
+            } else {
+                StaffRepository(context).getStaffMembers().find { it.id == empId }?.fullName
+            }
+        }
+    }
     var searchQuery by remember { mutableStateOf("") }
     var selectedReportForPreview by remember { mutableStateOf<DailyReport?>(null) }
     var reportToDelete by remember { mutableStateOf<DailyReport?>(null) }
@@ -421,6 +437,8 @@ fun ReportsListScreen(
                             nowDateTime = nowDateTime,
                             waLeadMinutes = waLeadMinutes,
                             waLocationName = waLocationName,
+                            isEmployeeSession = isEmployeeSession,
+                            currentEmployeeName = currentEmployeeName,
                             isReadOnly = isReadOnly,
                             isCloudSynced = isCloudSynced,
                             onEdit = { onEditReport(report) },
@@ -604,6 +622,8 @@ private fun ReportItemCard(
     nowDateTime: LocalDateTime,
     waLeadMinutes: Int,
     waLocationName: String,
+    isEmployeeSession: Boolean,
+    currentEmployeeName: String?,
     isReadOnly: Boolean,
     isCloudSynced: Boolean,
     onEdit: () -> Unit,
@@ -838,39 +858,52 @@ private fun ReportItemCard(
             }
             }
 
-            // Option B: Per-shift WhatsApp send chips (only active shift ON; old/future dates OFF)
-            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val shiftItems = listOf(
-                    Triple(1, "1st Shift", report.shift1Staff),
-                    Triple(2, "2nd Shift", report.shift2Staff),
-                    Triple(3, "3rd Shift", report.shift3Staff)
-                )
-                shiftItems.forEach { (shiftNumber, label, staffList) ->
-                    val shiftTime = ShiftWhatsAppFormatter.shiftTimeLabel(shiftNumber)
-                    val isShiftOn = when (shiftNumber) {
-                        1 -> isShift1Live
-                        2 -> isShift2Live
-                        else -> isShift3Live
-                    }
-                    ShiftWhatsAppChip(
-                        label = label,
-                        enabled = isShiftOn,
-                        isDark = isDark,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val msg = ShiftWhatsAppFormatter.buildMessage(
-                                shiftTime = shiftTime,
-                                staffList = staffList,
-                                locationName = waLocationName
-                            )
-                            ShiftWhatsAppFormatter.shareToWhatsApp(context, msg)
+            // Option B: Per-shift WhatsApp send chips
+            // Admin sees all 3 shifts; Employee sees ONLY shifts where they have Duty or OT
+            val shiftItems = listOf(
+                Triple(1, "1st Shift", report.shift1Staff),
+                Triple(2, "2nd Shift", report.shift2Staff),
+                Triple(3, "3rd Shift", report.shift3Staff)
+            )
+            val visibleWaItems = if (isEmployeeSession) {
+                shiftItems.filter { (_, _, staffList) ->
+                    !currentEmployeeName.isNullOrBlank() &&
+                        staffList.any { entry ->
+                            entry.isNotBlank() && EmployeeNameMapper.matchesSamePerson(entry, currentEmployeeName)
                         }
-                    )
+                }
+            } else {
+                shiftItems
+            }
+            if (visibleWaItems.isNotEmpty()) {
+                HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    visibleWaItems.forEach { (shiftNumber, label, staffList) ->
+                        val shiftTime = ShiftWhatsAppFormatter.shiftTimeLabel(shiftNumber)
+                        val isShiftOn = when (shiftNumber) {
+                            1 -> isShift1Live
+                            2 -> isShift2Live
+                            else -> isShift3Live
+                        }
+                        ShiftWhatsAppChip(
+                            label = label,
+                            enabled = isShiftOn,
+                            isDark = isDark,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val msg = ShiftWhatsAppFormatter.buildMessage(
+                                    shiftTime = shiftTime,
+                                    staffList = staffList,
+                                    locationName = waLocationName
+                                )
+                                ShiftWhatsAppFormatter.shareToWhatsApp(context, msg)
+                            }
+                        )
+                    }
                 }
             }
         }
