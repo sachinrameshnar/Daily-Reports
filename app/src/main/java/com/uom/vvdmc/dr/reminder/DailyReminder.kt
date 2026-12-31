@@ -6,6 +6,7 @@ import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -48,23 +50,44 @@ class DailyReminderReceiver : BroadcastReceiver() {
 
         if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             RoleAccessController.sanitizeSession(context)
-            if (DailyReminderHelper.isReminderEnabled(context) && DailyReminderHelper.isAdminLoggedIn(context)) {
+            val isAdminEnabled = DailyReminderHelper.isReminderEnabled(context) && DailyReminderHelper.isAdminLoggedIn(context)
+            if (isAdminEnabled) {
                 DailyReminderHelper.scheduleShiftDutyAlerts(context)
             } else {
                 DailyReminderHelper.cancelDailyReminder(context)
             }
             if (RoleAccessController.isEmployeeSession(context)) {
+                DailyReminderHelper.scheduleShiftWaReminders(context)
                 EmployeeAlertServiceController.startIfEmployee(context)
                 AllowanceAlertWorkScheduler.ensureScheduled(context, triggerImmediateCheck = true)
             } else {
+                if (!isAdminEnabled) {
+                    DailyReminderHelper.cancelShiftWaReminders(context)
+                }
                 EmployeeAlertServiceController.stop(context)
                 AllowanceAlertWorkScheduler.cancel(context)
             }
             return
         }
 
+        val shiftNumber = intent?.getIntExtra(DailyReminderHelper.EXTRA_SHIFT_NUMBER, 0) ?: 0
+        if (action == DailyReminderHelper.ACTION_SHIFT_WA_REMINDER) {
+            val isAdminEnabled = DailyReminderHelper.isReminderEnabled(context) && DailyReminderHelper.isAdminLoggedIn(context)
+            val isEmployee = RoleAccessController.isEmployeeSession(context)
+            if (isAdminEnabled || isEmployee) {
+                DailyReminderHelper.showShiftWhatsAppReminderNotification(context, shiftNumber)
+                if (shiftNumber in 1..3) {
+                    DailyReminderHelper.scheduleSingleShiftWaAlarm(context, shiftNumber, forceNextDay = true)
+                } else {
+                    DailyReminderHelper.scheduleShiftWaReminders(context)
+                }
+            } else {
+                DailyReminderHelper.cancelShiftWaReminders(context)
+            }
+            return
+        }
+
         if (DailyReminderHelper.isReminderEnabled(context) && DailyReminderHelper.isAdminLoggedIn(context)) {
-            val shiftNumber = intent?.getIntExtra(DailyReminderHelper.EXTRA_SHIFT_NUMBER, 0) ?: 0
             DailyReminderHelper.showShiftDutyNotification(context, shiftNumber)
             if (shiftNumber in 1..3) {
                 DailyReminderHelper.scheduleSingleShiftAlarm(context, shiftNumber, forceNextDay = true)
@@ -77,20 +100,116 @@ class DailyReminderReceiver : BroadcastReceiver() {
     }
 }
 
+object ShiftWhatsAppFormatter {
+    const val DEFAULT_LOCATION_NAME = "तळेरे"
+
+    fun getLocationName(context: Context): String {
+        val raw = context.getSharedPreferences("pdf_bills_prefs", Context.MODE_PRIVATE)
+            .getString(DailyReminderHelper.KEY_WA_LOCATION_NAME, DEFAULT_LOCATION_NAME)
+            ?.trim()
+            .orEmpty()
+        return raw.ifBlank { DEFAULT_LOCATION_NAME }
+    }
+
+    fun shiftTimeLabel(shiftNumber: Int): String = when (shiftNumber) {
+        1 -> "०७:०० ते ०३:००"
+        2 -> "०३:०० ते ११:००"
+        else -> "११:०० ते ०७:००"
+    }
+
+    fun buildMessage(
+        shiftTime: String,
+        staffList: List<String>,
+        locationName: String = DEFAULT_LOCATION_NAME
+    ): String {
+        val resolvedLocation = locationName.trim().ifBlank { DEFAULT_LOCATION_NAME }
+        val lines = staffList
+            .map { it.replace("\n", " ").trim() }
+            .filter { it.isNotBlank() }
+            .map { raw ->
+                val isOt = raw.contains("(OFF OT)", ignoreCase = true) ||
+                    raw.contains("(OT)", ignoreCase = true) ||
+                    Regex("""\b(OFF\s+OT|OT)\b""", RegexOption.IGNORE_CASE).containsMatchIn(raw)
+                val marathiFull = EmployeeNameMapper.toMarathiPdfName(raw)
+                val cleanName = marathiFull
+                    .replace(Regex("""\s*\([^)]*\)\s*"""), " ")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                    .ifBlank { raw }
+                val role = if (isOt) "ओटी" else "ड्युटी"
+                "*$cleanName* ($role)"
+            }
+
+        return buildString {
+            appendLine("*$resolvedLocation* - *$shiftTime*")
+            if (lines.isNotEmpty()) {
+                appendLine()
+                append(lines.joinToString("\n"))
+            }
+        }
+    }
+
+    fun buildDirectSendIntent(context: Context, message: String): Intent {
+        val baseIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val pm = context.packageManager
+        val waIntent = Intent(baseIntent).setPackage("com.whatsapp")
+        if (waIntent.resolveActivity(pm) != null) return waIntent
+        val waBusinessIntent = Intent(baseIntent).setPackage("com.whatsapp.w4b")
+        if (waBusinessIntent.resolveActivity(pm) != null) return waBusinessIntent
+        return Intent.createChooser(baseIntent, "Send Shift on WhatsApp").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    fun shareToWhatsApp(context: Context, message: String) {
+        val baseIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        try {
+            context.startActivity(Intent(baseIntent).setPackage("com.whatsapp"))
+        } catch (_: ActivityNotFoundException) {
+            try {
+                context.startActivity(Intent(baseIntent).setPackage("com.whatsapp.w4b"))
+            } catch (_: ActivityNotFoundException) {
+                try {
+                    context.startActivity(Intent.createChooser(baseIntent, "Send Shift on WhatsApp"))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "WhatsApp आढळले नाही", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+}
+
 object DailyReminderHelper {
     private const val PREFS_NAME = "pdf_bills_prefs"
     private const val KEY_REMINDER_ENABLED = "daily_reminder_enabled"
     private const val KEY_REMINDER_HOUR = "daily_reminder_hour"
     private const val KEY_REMINDER_MINUTE = "daily_reminder_minute"
+    const val KEY_WA_LEAD_MINUTES = "wa_reminder_lead_minutes"
+    const val KEY_WA_LOCATION_NAME = "wa_location_name"
+    const val DEFAULT_WA_LEAD_MINUTES = 30
+    val ALLOWED_WA_LEAD_MINUTES = listOf(15, 30, 45, 60)
 
     private const val CHANNEL_ID = "admin_shift_duty_alert_channel_v2"
     private const val LEGACY_CHANNEL_ID = "admin_shift_duty_alert_channel"
+    private const val WA_CHANNEL_ID = "admin_shift_wa_reminder_channel_v1"
     private const val ACTION_SHIFT_DUTY_ALERT = "com.uom.vvdmc.dr.ACTION_SHIFT_DUTY_ALERT"
+    const val ACTION_SHIFT_WA_REMINDER = "com.uom.vvdmc.dr.ACTION_SHIFT_WA_REMINDER"
     const val EXTRA_SHIFT_NUMBER = "extra_shift_number"
 
     private const val REQUEST_CODE_SHIFT_1 = 1001
     private const val REQUEST_CODE_SHIFT_2 = 1002
     private const val REQUEST_CODE_SHIFT_3 = 1003
+
+    private const val REQUEST_CODE_WA_SHIFT_1 = 1101
+    private const val REQUEST_CODE_WA_SHIFT_2 = 1102
+    private const val REQUEST_CODE_WA_SHIFT_3 = 1103
 
     private data class ShiftTiming(
         val shiftNumber: Int,
@@ -105,6 +224,64 @@ object DailyReminderHelper {
         ShiftTiming(2, 15, 0, "Shift 2 Duty Alert (15:00 - 23:00)", REQUEST_CODE_SHIFT_2),
         ShiftTiming(3, 23, 0, "Shift 3 Duty Alert (23:00 - 07:00)", REQUEST_CODE_SHIFT_3)
     )
+
+    // Lead time before each shift starts is configurable (15 / 30 / 45 / 60 min)
+    private val WA_REMINDER_TIMINGS = listOf(
+        ShiftTiming(1, 6, 30, "Shift 1 WhatsApp Reminder", REQUEST_CODE_WA_SHIFT_1),
+        ShiftTiming(2, 14, 30, "Shift 2 WhatsApp Reminder", REQUEST_CODE_WA_SHIFT_2),
+        ShiftTiming(3, 22, 30, "Shift 3 WhatsApp Reminder", REQUEST_CODE_WA_SHIFT_3)
+    )
+
+    fun getWaLeadMinutes(context: Context): Int {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_WA_LEAD_MINUTES, DEFAULT_WA_LEAD_MINUTES)
+        return if (raw in ALLOWED_WA_LEAD_MINUTES) raw else DEFAULT_WA_LEAD_MINUTES
+    }
+
+    fun setWaLeadMinutes(context: Context, minutes: Int) {
+        val valid = if (minutes in ALLOWED_WA_LEAD_MINUTES) minutes else DEFAULT_WA_LEAD_MINUTES
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putInt(KEY_WA_LEAD_MINUTES, valid)
+        }
+        val isAdminEnabled = isReminderEnabled(context) && isAdminLoggedIn(context)
+        val isEmployee = RoleAccessController.isEmployeeSession(context)
+        if (isAdminEnabled || isEmployee) {
+            scheduleShiftWaReminders(context)
+        }
+    }
+
+    fun getWaLocationName(context: Context): String {
+        return ShiftWhatsAppFormatter.getLocationName(context)
+    }
+
+    fun setWaLocationName(context: Context, locationName: String): String {
+        val cleaned = locationName.trim().ifBlank { ShiftWhatsAppFormatter.DEFAULT_LOCATION_NAME }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+            putString(KEY_WA_LOCATION_NAME, cleaned)
+        }
+        return cleaned
+    }
+
+    fun waReminderHourMinute(shiftNumber: Int, leadMinutes: Int): Pair<Int, Int> {
+        val shiftStartTotalMinutes = when (shiftNumber) {
+            1 -> 7 * 60
+            2 -> 15 * 60
+            else -> 23 * 60
+        }
+        val total = (shiftStartTotalMinutes - leadMinutes + 24 * 60) % (24 * 60)
+        return (total / 60) to (total % 60)
+    }
+
+    fun formatWaTime12h(shiftNumber: Int, leadMinutes: Int): String {
+        val (hour24, minute) = waReminderHourMinute(shiftNumber, leadMinutes)
+        val amPm = if (hour24 >= 12) "PM" else "AM"
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
+        }
+        return String.format(Locale.US, "%02d:%02d %s", hour12, minute, amPm)
+    }
 
     fun isAdminLoggedIn(context: Context): Boolean {
         return RoleAccessController.isAdminSession(context)
@@ -175,6 +352,23 @@ object DailyReminderHelper {
             }
             manager.createNotificationChannel(channel)
         }
+        if (manager.getNotificationChannel(WA_CHANNEL_ID) == null) {
+            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val waChannel = NotificationChannel(
+                WA_CHANNEL_ID,
+                "Shift WhatsApp Reminder (Admin)",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Reminds Admin 30 min before each shift (06:30, 14:30, 22:30) to send duty message on WhatsApp."
+                enableVibration(true)
+                setSound(soundUri, audioAttrs)
+            }
+            manager.createNotificationChannel(waChannel)
+        }
     }
 
     fun scheduleDailyReminder(context: Context, @Suppress("UNUSED_PARAMETER") hour: Int, @Suppress("UNUSED_PARAMETER") minute: Int) {
@@ -190,6 +384,59 @@ object DailyReminderHelper {
         SHIFT_TIMINGS.forEach { shift ->
             scheduleSingleShiftAlarm(context, shift.shiftNumber, forceNextDay = false)
         }
+        scheduleShiftWaReminders(context)
+    }
+
+    fun scheduleShiftWaReminders(context: Context) {
+        val isAdminEnabled = isReminderEnabled(context) && isAdminLoggedIn(context)
+        val isEmployee = RoleAccessController.isEmployeeSession(context)
+        if (!isAdminEnabled && !isEmployee) {
+            cancelShiftWaReminders(context)
+            return
+        }
+        ensureNotificationChannel(context)
+        WA_REMINDER_TIMINGS.forEach { shift ->
+            scheduleSingleShiftWaAlarm(context, shift.shiftNumber, forceNextDay = false)
+        }
+    }
+
+    fun scheduleSingleShiftWaAlarm(context: Context, shiftNumber: Int, forceNextDay: Boolean = false) {
+        val isAdminEnabled = isReminderEnabled(context) && isAdminLoggedIn(context)
+        val isEmployee = RoleAccessController.isEmployeeSession(context)
+        if (!isAdminEnabled && !isEmployee) return
+        val shift = WA_REMINDER_TIMINGS.find { it.shiftNumber == shiftNumber } ?: return
+        val leadMinutes = getWaLeadMinutes(context)
+        val (alarmHour, alarmMinute) = waReminderHourMinute(shift.shiftNumber, leadMinutes)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pendingIntent = shiftWaPendingIntent(context, shift)
+
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, alarmHour)
+            set(Calendar.MINUTE, alarmMinute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (forceNextDay || timeInMillis <= System.currentTimeMillis()) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+
+        if (canScheduleExactAlarms(context)) {
+            try {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    cal.timeInMillis,
+                    pendingIntent
+                )
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact allow-while-idle alarm
+            }
+        }
+        alarmManager.setAndAllowWhileIdle(
+            AlarmManager.RTC_WAKEUP,
+            cal.timeInMillis,
+            pendingIntent
+        )
     }
 
     fun scheduleSingleShiftAlarm(context: Context, shiftNumber: Int, forceNextDay: Boolean = false) {
@@ -232,6 +479,9 @@ object DailyReminderHelper {
         SHIFT_TIMINGS.forEach { shift ->
             alarmManager.cancel(shiftPendingIntent(context, shift))
         }
+        if (!RoleAccessController.isEmployeeSession(context)) {
+            cancelShiftWaReminders(context)
+        }
         // Also cancel any legacy single-alarm PendingIntent
         val legacyIntent = Intent(context, DailyReminderReceiver::class.java)
         val legacyPi = PendingIntent.getBroadcast(
@@ -241,6 +491,13 @@ object DailyReminderHelper {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         alarmManager.cancel(legacyPi)
+    }
+
+    fun cancelShiftWaReminders(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        WA_REMINDER_TIMINGS.forEach { shift ->
+            alarmManager.cancel(shiftWaPendingIntent(context, shift))
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -340,9 +597,150 @@ object DailyReminderHelper {
         return showShiftDutyNotification(context, 0)
     }
 
+    @SuppressLint("MissingPermission")
+    fun showShiftWhatsAppReminderNotification(context: Context, requestedShiftNumber: Int): Boolean {
+        val isAdmin = isAdminLoggedIn(context)
+        val isEmployee = RoleAccessController.isEmployeeSession(context)
+        if (!isAdmin && !isEmployee) return false
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return false
+        }
+
+        ensureNotificationChannel(context)
+
+        val nowCal = Calendar.getInstance()
+        val minutesNow = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE)
+        val effectiveShiftNumber = if (requestedShiftNumber in 1..3) {
+            requestedShiftNumber
+        } else {
+            when {
+                minutesNow < 11 * 60 -> 1
+                minutesNow < 19 * 60 -> 2
+                else -> 3
+            }
+        }
+        val shift = WA_REMINDER_TIMINGS.find { it.shiftNumber == effectiveShiftNumber } ?: WA_REMINDER_TIMINGS.first()
+        val shiftTime = ShiftWhatsAppFormatter.shiftTimeLabel(effectiveShiftNumber)
+
+        val today = LocalDate.now()
+        val todayStr = today.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))
+        val dayOfWeekStr = today.dayOfWeek.name.lowercase(Locale.ENGLISH)
+            .replaceFirstChar { it.titlecase(Locale.ENGLISH) }
+
+        val reports = ReportRepository(context).getAllReports()
+        val todayReport = reports.find { normalizeDigits(it.date.trim()) == todayStr }
+
+        val rawStaff: List<String> = if (todayReport != null) {
+            when (effectiveShiftNumber) {
+                1 -> todayReport.shift1Staff
+                2 -> todayReport.shift2Staff
+                else -> todayReport.shift3Staff
+            }
+        } else {
+            val assignments = StaffRepository(context).getShiftAssignmentsForDate(todayStr, dayOfWeekStr)
+            when (effectiveShiftNumber) {
+                1 -> assignments.shift1Guards
+                2 -> assignments.shift2Guards
+                else -> assignments.shift3Guards
+            }
+        }.filter { it.isNotBlank() }
+
+        // Strict employee targeting: send notification ONLY to employees actually assigned to this shift
+        var isCurrentEmpOt = false
+        if (isEmployee) {
+            val empId = RoleAccessController.currentEmployeeId(context) ?: return false
+            val currentMember = StaffRepository(context).getStaffMembers().find { it.id == empId } ?: return false
+            val matchedEntry = rawStaff.firstOrNull { entry ->
+                EmployeeNameMapper.matchesSamePerson(entry, currentMember.fullName)
+            } ?: return false
+            isCurrentEmpOt = matchedEntry.contains("(OFF OT)", ignoreCase = true) ||
+                matchedEntry.contains("(OT)", ignoreCase = true) ||
+                Regex("""\b(OFF\s+OT|OT)\b""", RegexOption.IGNORE_CASE).containsMatchIn(matchedEntry)
+        }
+
+        val leadMinutes = getWaLeadMinutes(context)
+        val locationName = ShiftWhatsAppFormatter.getLocationName(context)
+        val waMessage = ShiftWhatsAppFormatter.buildMessage(shiftTime, rawStaff, locationName)
+        val waSendIntent = ShiftWhatsAppFormatter.buildDirectSendIntent(context, waMessage)
+        val waPendingIntent = PendingIntent.getActivity(
+            context,
+            shift.requestCode + 100,
+            waSendIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPendingIntent = PendingIntent.getActivity(
+            context,
+            shift.requestCode,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notificationTitle = if (isEmployee) {
+            val dutyWord = if (isCurrentEmpOt) "ओटी" else "ड्युटी"
+            "तुमची Shift ${shift.shiftNumber} $dutyWord ($shiftTime)"
+        } else {
+            "${shift.title} ($shiftTime)"
+        }
+        val shortPreview = if (rawStaff.isNotEmpty()) {
+            "$leadMinutes मिनिटांत Shift ${shift.shiftNumber} सुरू — WhatsApp वर पाठवण्यासाठी टॅप करा"
+        } else {
+            "$leadMinutes मिनिटांत Shift ${shift.shiftNumber} सुरू ($shiftTime) — कर्मचारी नोंद नाही"
+        }
+        val statusFooter = if (todayReport == null) "\n(आजचा रिपोर्ट सेव्ह नाही — शेड्यूलनुसार यादी)" else ""
+
+        val builder = NotificationCompat.Builder(context, WA_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_daily_entry)
+            .setContentTitle(notificationTitle)
+            .setContentText(shortPreview)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$waMessage$statusFooter"))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(if (rawStaff.isNotEmpty()) waPendingIntent else openAppPendingIntent)
+
+        if (rawStaff.isNotEmpty()) {
+            builder.addAction(
+                R.drawable.ic_daily_entry,
+                "Send WhatsApp",
+                waPendingIntent
+            )
+        }
+
+        NotificationManagerCompat.from(context).notify(shift.requestCode, builder.build())
+        return true
+    }
+
+    fun sendTestShiftWhatsAppReminder(context: Context): Boolean {
+        return showShiftWhatsAppReminderNotification(context, 0)
+    }
+
     private fun shiftPendingIntent(context: Context, shift: ShiftTiming): PendingIntent {
         val intent = Intent(context, DailyReminderReceiver::class.java).apply {
             action = ACTION_SHIFT_DUTY_ALERT
+            putExtra(EXTRA_SHIFT_NUMBER, shift.shiftNumber)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            shift.requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun shiftWaPendingIntent(context: Context, shift: ShiftTiming): PendingIntent {
+        val intent = Intent(context, DailyReminderReceiver::class.java).apply {
+            action = ACTION_SHIFT_WA_REMINDER
             putExtra(EXTRA_SHIFT_NUMBER, shift.shiftNumber)
         }
         return PendingIntent.getBroadcast(

@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDone
@@ -86,7 +87,14 @@ import com.uom.vvdmc.dr.data.EmployeeNameMapper
 import com.uom.vvdmc.dr.data.FirestoreSyncManager
 import com.uom.vvdmc.dr.model.DailyReport
 import com.uom.vvdmc.dr.pdf.PdfGeneratorService
+import com.uom.vvdmc.dr.reminder.DailyReminderHelper
+import com.uom.vvdmc.dr.reminder.ShiftWhatsAppFormatter
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
@@ -104,9 +112,21 @@ fun ReportsListScreen(
 ) {
     val context = LocalContext.current
     val syncStatus by FirestoreSyncManager.syncStatus.collectAsState()
+    val settingsSyncVersion by FirestoreSyncManager.settingsSyncVersion.collectAsState()
+    val waLeadMinutes = remember(settingsSyncVersion) { DailyReminderHelper.getWaLeadMinutes(context) }
+    val waLocationName = remember(settingsSyncVersion) { ShiftWhatsAppFormatter.getLocationName(context) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedReportForPreview by remember { mutableStateOf<DailyReport?>(null) }
     var reportToDelete by remember { mutableStateOf<DailyReport?>(null) }
+    var nowDateTime by remember { mutableStateOf(LocalDateTime.now()) }
+
+    LaunchedEffect(waLeadMinutes) {
+        while (true) {
+            val current = LocalDateTime.now()
+            nowDateTime = current
+            delay(millisUntilNextShiftBoundary(current, waLeadMinutes).milliseconds)
+        }
+    }
 
     val reportMonthKeys = remember(reports) {
         reports.map { getReportMonthKey(it.date) }.distinct()
@@ -398,6 +418,9 @@ fun ReportsListScreen(
                             canonicalId !in syncStatus.pendingReportIds
                         ReportItemCard(
                             report = report,
+                            nowDateTime = nowDateTime,
+                            waLeadMinutes = waLeadMinutes,
+                            waLocationName = waLocationName,
                             isReadOnly = isReadOnly,
                             isCloudSynced = isCloudSynced,
                             onEdit = { onEditReport(report) },
@@ -578,6 +601,9 @@ fun ReportsListScreen(
 @Composable
 private fun ReportItemCard(
     report: DailyReport,
+    nowDateTime: LocalDateTime,
+    waLeadMinutes: Int,
+    waLocationName: String,
     isReadOnly: Boolean,
     isCloudSynced: Boolean,
     onEdit: () -> Unit,
@@ -590,6 +616,13 @@ private fun ReportItemCard(
     val context = LocalContext.current
     val isDark = isAppDarkTheme()
     val dateData = parseDateBadgeData(report.date, report.dayOfWeek)
+    val parsedReportDate = remember(report.date) { parseReportDateStrict(report.date) }
+    val isShift1Live = report.shift1Staff.any { it.isNotBlank() } &&
+        isShiftWhatsAppActive(parsedReportDate, 1, nowDateTime, waLeadMinutes)
+    val isShift2Live = report.shift2Staff.any { it.isNotBlank() } &&
+        isShiftWhatsAppActive(parsedReportDate, 2, nowDateTime, waLeadMinutes)
+    val isShift3Live = report.shift3Staff.any { it.isNotBlank() } &&
+        isShiftWhatsAppActive(parsedReportDate, 3, nowDateTime, waLeadMinutes)
     val editColor = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
     val redColor = if (isDark) Color(0xFFEF9A9A) else Color(0xFFD32F2F)
     val shareColor = if (isDark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
@@ -610,12 +643,16 @@ private fun ReportItemCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             // Left Date Badge + Cloud Sync Pill
             Column(
                 modifier = Modifier.width(68.dp),
@@ -720,7 +757,9 @@ private fun ReportItemCard(
                 ShiftSummaryRow(
                     iconEmoji = "☀️",
                     shiftLabel = "1st ",
-                    guards = report.shift1Staff
+                    guards = report.shift1Staff,
+                    isLive = isShift1Live,
+                    isDark = isDark
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -728,7 +767,9 @@ private fun ReportItemCard(
                 ShiftSummaryRow(
                     iconEmoji = "🌤️",
                     shiftLabel = "2nd",
-                    guards = report.shift2Staff
+                    guards = report.shift2Staff,
+                    isLive = isShift2Live,
+                    isDark = isDark
                 )
                 HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -736,7 +777,9 @@ private fun ReportItemCard(
                 ShiftSummaryRow(
                     iconEmoji = "🌙",
                     shiftLabel = "3rd ",
-                    guards = report.shift3Staff
+                    guards = report.shift3Staff,
+                    isLive = isShift3Live,
+                    isDark = isDark
                 )
 
                 if (report.specialNote.isNotBlank()) {
@@ -793,6 +836,101 @@ private fun ReportItemCard(
                     )
                 }
             }
+            }
+
+            // Option B: Per-shift WhatsApp send chips (only active shift ON; old/future dates OFF)
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val shiftItems = listOf(
+                    Triple(1, "1st Shift", report.shift1Staff),
+                    Triple(2, "2nd Shift", report.shift2Staff),
+                    Triple(3, "3rd Shift", report.shift3Staff)
+                )
+                shiftItems.forEach { (shiftNumber, label, staffList) ->
+                    val shiftTime = ShiftWhatsAppFormatter.shiftTimeLabel(shiftNumber)
+                    val isShiftOn = when (shiftNumber) {
+                        1 -> isShift1Live
+                        2 -> isShift2Live
+                        else -> isShift3Live
+                    }
+                    ShiftWhatsAppChip(
+                        label = label,
+                        enabled = isShiftOn,
+                        isDark = isDark,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val msg = ShiftWhatsAppFormatter.buildMessage(
+                                shiftTime = shiftTime,
+                                staffList = staffList,
+                                locationName = waLocationName
+                            )
+                            ShiftWhatsAppFormatter.shareToWhatsApp(context, msg)
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShiftWhatsAppChip(
+    label: String,
+    enabled: Boolean,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val activeBg = if (isDark) Color(0xFF143322) else Color(0xFFE7F8EE)
+    val activeBorder = if (isDark) Color(0xFF25D366).copy(alpha = 0.50f) else Color(0xFF25D366).copy(alpha = 0.65f)
+    val activeFg = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+    val disabledBg = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    val disabledBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    val disabledFg = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(9.dp))
+            .then(
+                if (enabled) {
+                    Modifier.clickable {
+                        AppHaptics.trigger(context)
+                        onClick()
+                    }
+                } else {
+                    Modifier
+                }
+            ),
+        shape = RoundedCornerShape(9.dp),
+        color = if (enabled) activeBg else disabledBg,
+        border = BorderStroke(1.dp, if (enabled) activeBorder else disabledBorder)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = "Send $label on WhatsApp",
+                tint = if (enabled) activeFg else disabledFg,
+                modifier = Modifier.size(12.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (enabled) activeFg else disabledFg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -828,69 +966,130 @@ private fun ActionCircleIconButton(
 private fun ShiftSummaryRow(
     iconEmoji: String,
     shiftLabel: String,
-    guards: List<String>
+    guards: List<String>,
+    isLive: Boolean = false,
+    isDark: Boolean = false
 ) {
     val activeGuards = guards.filter { it.isNotBlank() }
-    Row(
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier.fillMaxWidth()
-    ) {
+    val liveLabelColor = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+    val liveGuardColor = if (isDark) Color(0xFFDCFCE7) else Color(0xFF14532D)
+    val liveBg = if (isDark) Color(0xFF143322) else Color(0xFFE7F8EE)
+    val liveBorder = Color(0xFF25D366).copy(alpha = if (isDark) 0.50f else 0.45f)
+    val livePillBg = if (isDark) Color(0xFF22C55E) else Color(0xFF16A34A)
+    val labelColor = if (isLive) liveLabelColor else MaterialTheme.colorScheme.onSurface
+    val guardColor = if (isLive) liveGuardColor else MaterialTheme.colorScheme.onSurface
+
+    val rowContent: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.width(58.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isLive) Modifier.padding(horizontal = 5.dp, vertical = 5.dp) else Modifier
+                )
         ) {
-            Text(
-                text = iconEmoji,
-                fontSize = 12.sp,
-                modifier = Modifier.width(20.dp)
-            )
-            Text(
-                text = shiftLabel.trim(),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.width(28.dp)
-            )
-            Text(
-                text = ":",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.width(10.dp)
-            )
-        }
-        if (activeGuards.isEmpty()) {
-            Text("-", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                modifier = Modifier.width(52.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                activeGuards.forEach { guardName ->
-                    val displayGuardName = remember(guardName) {
-                        EmployeeNameMapper.toMarathiPdfName(guardName)
-                    }
-                    var fittedFontSize by remember(displayGuardName) { mutableFloatStateOf(13f) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = displayGuardName,
-                        fontSize = fittedFontSize.sp,
+                        text = iconEmoji,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.width(18.dp)
+                    )
+                    Text(
+                        text = shiftLabel.trim(),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        onTextLayout = { layoutResult ->
-                            if (layoutResult.hasVisualOverflow && fittedFontSize > 9.5f) {
-                                fittedFontSize = (fittedFontSize - 0.5f).coerceAtLeast(9.5f)
-                            }
-                        }
+                        color = labelColor,
+                        modifier = Modifier.width(26.dp)
                     )
+                    Text(
+                        text = ":",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = labelColor,
+                        modifier = Modifier.width(8.dp)
+                    )
+                }
+                if (isLive) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = livePillBg
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                            Text(
+                                text = "LIVE",
+                                fontSize = 7.5.sp,
+                                lineHeight = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+            if (activeGuards.isEmpty()) {
+                Text("-", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    activeGuards.forEach { guardName ->
+                        val displayGuardName = remember(guardName) {
+                            EmployeeNameMapper.toMarathiPdfName(guardName).replace("\n", " ").trim()
+                        }
+                        var fittedFontSize by remember(displayGuardName) { mutableFloatStateOf(13f) }
+                        Text(
+                            text = displayGuardName,
+                            fontSize = fittedFontSize.sp,
+                            fontWeight = if (isLive) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            color = guardColor,
+                            modifier = Modifier.fillMaxWidth(),
+                            onTextLayout = { layoutResult ->
+                                if (layoutResult.hasVisualOverflow && fittedFontSize > 9.0f) {
+                                    fittedFontSize = (fittedFontSize - 0.5f).coerceAtLeast(9.0f)
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (isLive) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(8.dp),
+            color = liveBg,
+            border = BorderStroke(1.dp, liveBorder)
+        ) {
+            rowContent()
+        }
+    } else {
+        rowContent()
     }
 }
 
@@ -936,6 +1135,63 @@ private fun normalizeReportDigits(input: String): String {
         if (idx >= 0) sb.append(('0'.code + idx).toChar()) else sb.append(ch)
     }
     return sb.toString()
+}
+
+private fun parseReportDateStrict(rawDate: String): LocalDate? {
+    val norm = normalizeReportDigits(rawDate.trim()).replace('/', '-')
+    return try {
+        val parts = norm.split("-")
+        if (parts.size != 3) return null
+        val d = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val y = parts[2].toIntOrNull() ?: return null
+        LocalDate.of(y, m, d)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun isShiftWhatsAppActive(
+    reportDate: LocalDate?,
+    shiftNumber: Int,
+    now: LocalDateTime,
+    leadMinutes: Int = DailyReminderHelper.DEFAULT_WA_LEAD_MINUTES
+): Boolean {
+    if (reportDate == null) return false
+    val today = now.toLocalDate()
+    val minutesNow = now.hour * 60 + now.minute
+    val safeLead = leadMinutes.coerceIn(1, 120)
+    val shift1Start = 7 * 60 - safeLead
+    val shift2Start = 15 * 60 - safeLead
+    val shift3Start = 23 * 60 - safeLead
+
+    return when (shiftNumber) {
+        1 -> reportDate == today && minutesNow in shift1Start until shift2Start
+        2 -> reportDate == today && minutesNow in shift2Start until shift3Start
+        3 -> (reportDate == today && minutesNow >= shift3Start) ||
+            (reportDate == today.minusDays(1) && minutesNow < shift1Start)
+        else -> false
+    }
+}
+
+private fun millisUntilNextShiftBoundary(
+    now: LocalDateTime,
+    leadMinutes: Int = DailyReminderHelper.DEFAULT_WA_LEAD_MINUTES
+): Long {
+    val today = now.toLocalDate()
+    val (h1, m1) = DailyReminderHelper.waReminderHourMinute(1, leadMinutes)
+    val (h2, m2) = DailyReminderHelper.waReminderHourMinute(2, leadMinutes)
+    val (h3, m3) = DailyReminderHelper.waReminderHourMinute(3, leadMinutes)
+    val boundaries = listOf(
+        LocalDateTime.of(today, LocalTime.of(h1, m1)),
+        LocalDateTime.of(today, LocalTime.of(h2, m2)),
+        LocalDateTime.of(today, LocalTime.of(h3, m3)),
+        LocalDateTime.of(today.plusDays(1), LocalTime.MIDNIGHT),
+        LocalDateTime.of(today.plusDays(1), LocalTime.of(h1, m1))
+    )
+    val next = boundaries.firstOrNull { it.isAfter(now) }
+        ?: LocalDateTime.of(today.plusDays(1), LocalTime.of(h1, m1))
+    return Duration.between(now, next).toMillis().coerceIn(1_000L, 30_000L)
 }
 
 private fun getReportMonthKey(dateStr: String): String {

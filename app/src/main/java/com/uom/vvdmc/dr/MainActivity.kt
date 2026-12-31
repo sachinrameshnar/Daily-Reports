@@ -262,6 +262,7 @@ fun DailyReportsApp(
                 DailyReminderHelper.scheduleShiftDutyAlerts(context)
             }
             if (RoleAccessController.isEmployeeSession(context)) {
+                DailyReminderHelper.scheduleShiftWaReminders(context)
                 AllowanceNotificationHelper.notifyActiveEmployeeForPendingAlerts(context)
             }
         }
@@ -288,9 +289,13 @@ fun DailyReportsApp(
             DailyReminderHelper.cancelDailyReminder(context)
         }
         if (RoleAccessController.isEmployeeSession(context)) {
+            DailyReminderHelper.scheduleShiftWaReminders(context)
             EmployeeAlertServiceController.startIfEmployee(context)
             AllowanceAlertWorkScheduler.ensureScheduled(context)
         } else {
+            if (!RoleAccessController.isAdminSession(context) || !DailyReminderHelper.isReminderEnabled(context)) {
+                DailyReminderHelper.cancelShiftWaReminders(context)
+            }
             EmployeeAlertServiceController.stop(context)
             AllowanceAlertWorkScheduler.cancel(context)
         }

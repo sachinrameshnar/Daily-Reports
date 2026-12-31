@@ -30,6 +30,7 @@ import com.uom.vvdmc.dr.model.EmployeeMonthSetting
 import com.uom.vvdmc.dr.model.MonthlyDutySchedule
 import com.uom.vvdmc.dr.model.StaffMember
 import com.uom.vvdmc.dr.reminder.AllowanceNotificationHelper
+import com.uom.vvdmc.dr.reminder.DailyReminderHelper
 import com.uom.vvdmc.dr.reminder.EmployeeAlertServiceController
 import com.uom.vvdmc.dr.reminder.PaidAllowanceAlert
 import com.uom.vvdmc.dr.security.RoleAccessController
@@ -107,6 +108,7 @@ object FirestoreSyncManager {
     private const val KEY_PENDING_ALERT_UPSERTS = "pending_alert_upserts"
     private const val KEY_PENDING_ALERT_DELETES = "pending_alert_deletes"
     private const val KEY_PENDING_RATES = "pending_rates"
+    private const val KEY_PENDING_WA_SETTINGS = "pending_wa_settings"
     private const val KEY_PENDING_ADMIN_CREDS = "pending_admin_creds"
     private const val KEY_PENDING_EMP_PINS = "pending_emp_pins"
     private const val KEY_PENDING_ADMIN_LOGOUT_ALL = "pending_admin_logout_all_at"
@@ -207,6 +209,7 @@ object FirestoreSyncManager {
             remove(KEY_PENDING_ALLOWANCE_PAID)
             remove(KEY_PENDING_ALERT_UPSERTS)
             remove(KEY_PENDING_RATES)
+            remove(KEY_PENDING_WA_SETTINGS)
             remove(KEY_PENDING_ADMIN_CREDS)
             remove(KEY_PENDING_ADMIN_LOGOUT_ALL)
             remove(KEY_PENDING_GITHUB_REPO)
@@ -309,6 +312,7 @@ object FirestoreSyncManager {
             val alertDeletes = prefs.getStringSet(KEY_PENDING_ALERT_DELETES, emptySet())?.size ?: 0
             val empPinsPending = prefs.getStringSet(KEY_PENDING_EMP_PINS, emptySet())?.size ?: 0
             val ratesPending = if (prefs.getBoolean(KEY_PENDING_RATES, false)) 1 else 0
+            val waSettingsPending = if (prefs.getBoolean(KEY_PENDING_WA_SETTINGS, false)) 1 else 0
             val adminCredsPending = if (prefs.getBoolean(KEY_PENDING_ADMIN_CREDS, false)) 1 else 0
             val adminLogoutAllPending = if (prefs.getLong(KEY_PENDING_ADMIN_LOGOUT_ALL, 0L) > 0L) 1 else 0
             val empLogoutAllPending = prefs.getStringSet(KEY_PENDING_EMP_LOGOUT_ALL, emptySet())?.size ?: 0
@@ -330,7 +334,7 @@ object FirestoreSyncManager {
                 pendingSchedulesCount = scheduleUpserts + scheduleDeletes,
                 pendingHolidayLeavesCount = holidayUpserts + holidayDeletes,
                 pendingAllowanceCount = paidPending + alertUpserts + alertDeletes,
-                pendingSettingsCount = ratesPending + adminCredsPending + empPinsPending +
+                pendingSettingsCount = ratesPending + waSettingsPending + adminCredsPending + empPinsPending +
                     adminLogoutAllPending + empLogoutAllPending + githubPending + updatePushPending,
                 pendingPhotosCount = photoUpserts + photoDeletes,
                 lastError = lastError
@@ -1341,6 +1345,7 @@ object FirestoreSyncManager {
 
                 val syncPrefs = appContext.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
                 val pendingRates = syncPrefs.getBoolean(KEY_PENDING_RATES, false)
+                val pendingWaSettings = syncPrefs.getBoolean(KEY_PENDING_WA_SETTINGS, false)
                 val pendingAdminCreds = syncPrefs.getBoolean(KEY_PENDING_ADMIN_CREDS, false)
                 val pendingEmpPins = getSyncSet(appContext, KEY_PENDING_EMP_PINS)
                 val pendingAdminLogoutAll = syncPrefs.getLong(KEY_PENDING_ADMIN_LOGOUT_ALL, 0L) > 0L
@@ -1369,6 +1374,22 @@ object FirestoreSyncManager {
                     if (dateRateOverrides != null &&
                         AllowanceRateStore.saveOverridesJsonIfChanged(appContext, dateRateOverrides)
                     ) {
+                        changed = true
+                    }
+                }
+                if (!pendingWaSettings) {
+                    val remoteLead = (doc.getLong("waLeadMinutes") ?: -1L).toInt()
+                    val remoteLocation = doc.getString("waLocationName")?.trim()
+                    if (remoteLead in DailyReminderHelper.ALLOWED_WA_LEAD_MINUTES &&
+                        DailyReminderHelper.getWaLeadMinutes(appContext) != remoteLead
+                    ) {
+                        DailyReminderHelper.setWaLeadMinutes(appContext, remoteLead)
+                        changed = true
+                    }
+                    if (!remoteLocation.isNullOrBlank() &&
+                        billsPrefs.getString(DailyReminderHelper.KEY_WA_LOCATION_NAME, null) != remoteLocation
+                    ) {
+                        DailyReminderHelper.setWaLocationName(appContext, remoteLocation)
                         changed = true
                     }
                 }
@@ -1738,6 +1759,11 @@ object FirestoreSyncManager {
                 val food = billsPrefs.getString("food_rate", "100") ?: "100"
                 val overridesJson = AllowanceRateStore.getOverridesJson(appContext)
                 pushRates(ot, food, overridesJson)
+            }
+            if (isAdmin && syncPrefs.getBoolean(KEY_PENDING_WA_SETTINGS, false)) {
+                val lead = DailyReminderHelper.getWaLeadMinutes(appContext)
+                val loc = DailyReminderHelper.getWaLocationName(appContext)
+                pushWaSettings(lead, loc)
             }
             if (isAdmin && syncPrefs.getBoolean(KEY_PENDING_ADMIN_CREDS, false)) {
                 val user = authPrefs.getString("admin_username", "admin") ?: "admin"
@@ -2262,6 +2288,56 @@ object FirestoreSyncManager {
                 }
                 .addOnFailureListener { e ->
                     Log.w(TAG, "Failed to push staffChangesDriveUrl", e)
+                    onCloudResult?.invoke(false)
+                }
+        }
+    }
+
+    fun pushWaSettings(
+        leadMinutes: Int,
+        locationName: String,
+        onCloudResult: ((Boolean) -> Unit)? = null
+    ) {
+        if (!isAdminSession()) {
+            onCloudResult?.invoke(false)
+            return
+        }
+        val ctx = appCtx
+        if (ctx != null) {
+            ctx.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE).edit {
+                putBoolean(KEY_PENDING_WA_SETTINGS, true)
+            }
+            refreshSyncStatus(ctx)
+        }
+        val validLead = if (leadMinutes in DailyReminderHelper.ALLOWED_WA_LEAD_MINUTES) {
+            leadMinutes
+        } else {
+            DailyReminderHelper.DEFAULT_WA_LEAD_MINUTES
+        }
+        val cleanLocation = locationName.trim().ifBlank { "तळेरे" }
+        ensureAuth(
+            onFailure = { onCloudResult?.invoke(false) }
+        ) {
+            val nowMs = System.currentTimeMillis()
+            val data = mapOf(
+                "waLeadMinutes" to validLead,
+                "waLocationName" to cleanLocation,
+                "updatedAt" to nowMs
+            )
+            db().collection(COL_APP_CONFIG).document(DOC_SETTINGS)
+                .set(data, SetOptions.merge())
+                .addOnSuccessListener {
+                    trackDocumentWrite(COL_APP_CONFIG, DOC_SETTINGS, data)
+                    appCtx?.let { app ->
+                        app.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE).edit {
+                            putBoolean(KEY_PENDING_WA_SETTINGS, false)
+                        }
+                        refreshSyncStatus(app, markSyncedNow = true)
+                    }
+                    onCloudResult?.invoke(true)
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Failed to push WA settings", e)
                     onCloudResult?.invoke(false)
                 }
         }

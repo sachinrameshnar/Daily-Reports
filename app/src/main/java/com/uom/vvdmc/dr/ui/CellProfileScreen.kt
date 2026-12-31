@@ -19,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CurrencyRupee
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Save
@@ -64,12 +67,15 @@ import androidx.fragment.app.FragmentActivity
 import com.uom.vvdmc.dr.security.BiometricAuthHelper
 import com.uom.vvdmc.dr.security.RoleAccessController
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -94,6 +100,7 @@ import androidx.core.net.toUri
 import com.uom.vvdmc.dr.R
 import com.uom.vvdmc.dr.data.FirestoreSyncManager
 import com.uom.vvdmc.dr.reminder.DailyReminderHelper
+import com.uom.vvdmc.dr.reminder.ShiftWhatsAppFormatter
 import com.uom.vvdmc.dr.ui.theme.isAppDarkTheme
 
 @Composable
@@ -125,6 +132,15 @@ fun CellProfileScreen(
     }
     val otRate = remember(settingsSyncVersion) { billsPrefs.getString("ot_rate", "500") ?: "500" }
     val foodRate = remember(settingsSyncVersion) { billsPrefs.getString("food_rate", "100") ?: "100" }
+
+    // Admin-only WhatsApp reminder lead time & location settings
+    val isAdminOnly = remember(context) { RoleAccessController.isAdminSession(context) }
+    var waLeadMinutes by rememberSaveable { mutableIntStateOf(DailyReminderHelper.getWaLeadMinutes(context)) }
+    var waLocationInput by rememberSaveable { mutableStateOf(DailyReminderHelper.getWaLocationName(context)) }
+    LaunchedEffect(settingsSyncVersion) {
+        waLeadMinutes = DailyReminderHelper.getWaLeadMinutes(context)
+        waLocationInput = DailyReminderHelper.getWaLocationName(context)
+    }
 
     // Daily Duty Alert State (Admin Shift-Time Alerts)
     var reminderEnabled by rememberSaveable { mutableStateOf(DailyReminderHelper.isReminderEnabled(context)) }
@@ -534,11 +550,14 @@ fun CellProfileScreen(
                             )
                             Text(
                                 text = if (reminderEnabled) {
-                                    "Shift Alerts ON: 07:00 AM • 03:00 PM • 11:00 PM"
+                                    val t1 = DailyReminderHelper.formatWaTime12h(1, waLeadMinutes)
+                                    val t2 = DailyReminderHelper.formatWaTime12h(2, waLeadMinutes)
+                                    val t3 = DailyReminderHelper.formatWaTime12h(3, waLeadMinutes)
+                                    "Shift Alerts: 07:00 AM • 03:00 PM • 11:00 PM\nWhatsApp ($waLeadMinutes मि. आधी): $t1 • $t2 • $t3"
                                 } else {
-                                    "Off — turn on to receive shift-time duty alerts"
+                                    "Off — turn on to receive shift-time & WhatsApp alerts"
                                 },
-                                fontSize = 12.5.sp,
+                                fontSize = 12.sp,
                                 color = labelMuted
                             )
                         }
@@ -553,26 +572,46 @@ fun CellProfileScreen(
                     }
 
                     AnimatedVisibility(visible = reminderEnabled) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(start = 57.dp, end = 18.dp, bottom = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    AppHaptics.trigger(context)
-                                    val sent = DailyReminderHelper.sendTestShiftAlert(context)
-                                    if (sent) {
-                                        Toast.makeText(context, "Shift alert sent to notification panel.", Toast.LENGTH_SHORT).show()
-                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                },
-                                shape = RoundedCornerShape(50)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Test Alert", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                OutlinedButton(
+                                    onClick = {
+                                        AppHaptics.trigger(context)
+                                        val sent = DailyReminderHelper.sendTestShiftAlert(context)
+                                        if (sent) {
+                                            Toast.makeText(context, "Shift alert sent to notification panel.", Toast.LENGTH_SHORT).show()
+                                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Test Alert", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        AppHaptics.trigger(context)
+                                        val sent = DailyReminderHelper.sendTestShiftWhatsAppReminder(context)
+                                        if (sent) {
+                                            Toast.makeText(context, "WhatsApp shift reminder sent.", Toast.LENGTH_SHORT).show()
+                                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                ) {
+                                    Text("Test WA", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
                             }
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !canExactAlarm) {
                                 TextButton(
@@ -582,7 +621,8 @@ fun CellProfileScreen(
                                             data = "package:${context.packageName}".toUri()
                                         }
                                         context.startActivity(intent)
-                                    }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
                                     Text("Allow Exact Timing", fontSize = 12.sp, color = accentBlue)
                                 }
@@ -859,6 +899,274 @@ fun CellProfileScreen(
                                     text = "Update Admin Password",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3b. Admin-Only WhatsApp & Reminder Customization Card (Option 2)
+            if (isAdminOnly) {
+                val waGreen = if (isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                val waSoftBg = if (isDark) Color(0xFF143322) else Color(0xFFE7F8EE)
+                val waBorder = Color(0xFF25D366).copy(alpha = if (isDark) 0.45f else 0.40f)
+                val waTitleColor = if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+                val waBodyColor = if (isDark) Color(0xFFDCFCE7) else Color(0xFF14532D)
+                val pillTrackBg = if (isDark) Color(0xFF1E293B) else Color(0xFFF1F5F9)
+                val pillTrackBorder = if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)
+                val slotBg = if (isDark) Color(0xFF16283D) else Color(0xFFEFF6FF)
+                val slotBorder = if (isDark) Color(0xFF2B4C73) else Color(0xFFBFDBFE)
+                val previewLocation = waLocationInput.trim().ifBlank { ShiftWhatsAppFormatter.DEFAULT_LOCATION_NAME }
+
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, cardBorder),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(waSoftBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = null,
+                                    tint = waGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "WhatsApp आणि सूचना सेटिंग्ज",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "वेळ आणि ठिकाणाचे नाव येथे बदला (फक्त Admin)",
+                                    fontSize = 11.5.sp,
+                                    color = labelMuted
+                                )
+                            }
+                        }
+
+                        // Lead Time Segmented Selector
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "नोटिफिकेशन किती मिनिटे आधी यावे",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = pillTrackBg,
+                                border = BorderStroke(1.dp, pillTrackBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    DailyReminderHelper.ALLOWED_WA_LEAD_MINUTES.forEach { mins ->
+                                        val selected = waLeadMinutes == mins
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .clickable {
+                                                    if (waLeadMinutes != mins) {
+                                                        AppHaptics.trigger(context)
+                                                        waLeadMinutes = mins
+                                                        DailyReminderHelper.setWaLeadMinutes(context, mins)
+                                                        val currentLoc = DailyReminderHelper.getWaLocationName(context)
+                                                        FirestoreSyncManager.runWithSaveToast(
+                                                            context,
+                                                            "सूचना वेळ $mins मि. आधी सेव्ह"
+                                                        ) { onCloudResult ->
+                                                            FirestoreSyncManager.pushWaSettings(
+                                                                leadMinutes = mins,
+                                                                locationName = currentLoc,
+                                                                onCloudResult = onCloudResult
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                            shape = RoundedCornerShape(9.dp),
+                                            color = if (selected) accentBlue else Color.Transparent,
+                                            shadowElevation = if (selected) 1.dp else 0.dp
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 8.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "$mins मि.",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (selected) {
+                                                        Color.White
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(1 to "1st", 2 to "2nd", 3 to "3rd").forEach { (shiftNum, label) ->
+                                    val timeText = DailyReminderHelper.formatWaTime12h(shiftNum, waLeadMinutes)
+                                    Surface(
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = slotBg,
+                                        border = BorderStroke(1.dp, slotBorder)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "$label: $timeText",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accentBlue,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                        // Location inline edit + Save button
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "ठिकाणाचे नाव (WhatsApp मॅसेजसाठी)",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = waLocationInput,
+                                    onValueChange = { waLocationInput = it },
+                                    placeholder = { Text(ShiftWhatsAppFormatter.DEFAULT_LOCATION_NAME) },
+                                    singleLine = true,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.LocationOn,
+                                            contentDescription = null,
+                                            tint = accentBlue,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = accentBlue,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Button(
+                                    onClick = {
+                                        AppHaptics.trigger(context)
+                                        val savedLoc = DailyReminderHelper.setWaLocationName(context, waLocationInput)
+                                        waLocationInput = savedLoc
+                                        FirestoreSyncManager.runWithSaveToast(
+                                            context,
+                                            "ठिकाणाचे नाव सेव्ह: $savedLoc"
+                                        ) { onCloudResult ->
+                                            FirestoreSyncManager.pushWaSettings(
+                                                leadMinutes = waLeadMinutes,
+                                                locationName = savedLoc,
+                                                onCloudResult = onCloudResult
+                                            )
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = accentBlue,
+                                        contentColor = Color.White
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Save,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("सेव्ह", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        // Live WhatsApp Message Preview
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = waSoftBg,
+                            border = BorderStroke(1.dp, waBorder)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "LIVE PREVIEW",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = waTitleColor
+                                )
+                                Text(
+                                    text = "*$previewLocation* - *११:०० ते ०७:००*",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = waBodyColor
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "*श्री. सचिन रमेश नर* (ड्युटी)",
+                                    fontSize = 12.sp,
+                                    color = waBodyColor
+                                )
+                                Text(
+                                    text = "*श्री. राजेंद्र दत्ताराम बावकर* (ओटी)",
+                                    fontSize = 12.sp,
+                                    color = waBodyColor
                                 )
                             }
                         }

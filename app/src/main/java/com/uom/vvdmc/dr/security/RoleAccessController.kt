@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import com.uom.vvdmc.dr.BuildConfig
+import com.uom.vvdmc.dr.reminder.DailyReminderHelper
 import com.uom.vvdmc.dr.widget.AllowanceWidgetUpdater
 
 object RoleAccessController {
@@ -125,6 +126,7 @@ object RoleAccessController {
             remove(KEY_SESSION_LOGIN_AT)
         }
         BiometricAuthHelper.clearAllBiometricOnLogout(appContext)
+        DailyReminderHelper.cancelShiftWaReminders(appContext)
         AllowanceWidgetUpdater.refreshAll(appContext)
     }
 }
