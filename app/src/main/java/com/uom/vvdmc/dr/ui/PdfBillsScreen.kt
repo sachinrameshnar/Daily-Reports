@@ -85,6 +85,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -695,8 +696,9 @@ fun PdfBillsScreen(
                                     summaryBadge = "PH $phAvailed/${summary.holidays.size} · SL ${summary.availedSpecialLeaves}/${summary.totalSpecialLeaves}",
                                     cardTitle = "Public Holiday & Special Leave",
                                     cardSubtitle = "${EmployeeNameMapper.toEnglishDisplayName(summary.employeeName)} · ${summary.remainingSpecialLeaves} SL Remaining",
-                                    leadingIcon = Icons.Default.EventAvailable,
-                                    leadingTint = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100),
+                                    leadingTint = if (isDark) Color(0xFF34D399) else Color(0xFF059669),
+                                    railTopColor = if (isDark) Color(0xFF064E3B) else Color(0xFF065F46),
+                                    railBottomColor = if (isDark) Color(0xFF0F766E) else Color(0xFF059669),
                                     onViewPdf = {
                                         PdfGeneratorService.generateAndOpenPublicHolidaySpecialLeavePdf(
                                             context = context,
@@ -752,8 +754,9 @@ fun PdfBillsScreen(
                                         selectedYearlyEmployeeFilter != null -> "$selectedYearlyEmployeeFilter · Single Page Register"
                                         else -> "Summary + ${yearlySummaries.size} Individual Employee Sheets"
                                     },
-                                    leadingIcon = Icons.Default.Description,
-                                    leadingTint = if (isDark) Color(0xFF90CAF9) else Color(0xFF1565C0),
+                                    leadingTint = if (isDark) Color(0xFFA5B4FC) else Color(0xFF4338CA),
+                                    railTopColor = if (isDark) Color(0xFF1E1B4B) else Color(0xFF312E81),
+                                    railBottomColor = if (isDark) Color(0xFF4338CA) else Color(0xFF4F46E5),
                                     onViewPdf = {
                                         PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
                                             context = context,
@@ -878,8 +881,10 @@ fun PdfBillsScreen(
                                 summaryBadge = "Google Drive",
                                 cardTitle = "Staff Changes PDF $currentStaffChangesYear",
                                 cardSubtitle = "वर्ष $currentStaffChangesYear साठी कर्मचारी बदल दस्तऐवज",
-                                leadingIcon = Icons.Default.FolderShared,
-                                leadingTint = if (isDark) Color(0xFF64B5F6) else Color(0xFF1565C0),
+                                leadingTint = if (isDark) Color(0xFF60A5FA) else Color(0xFF1D4ED8),
+                                railTopColor = if (isDark) Color(0xFF172554) else Color(0xFF1E3A8A),
+                                railBottomColor = if (isDark) Color(0xFF1D4ED8) else Color(0xFF2563EB),
+                                railLabel = "DRIVE",
                                 onViewPdf = {
                                     openGoogleDriveFolder(context, staffChangesFolderUrl)
                                 },
@@ -909,8 +914,9 @@ fun PdfBillsScreen(
                                         summaryBadge = "${group.reports.size} $dayWord · $totalPages $pageWord",
                                         cardTitle = "Daily Report",
                                         cardSubtitle = "${group.englishTitle} · ${group.reports.size} $reportWord",
-                                        leadingIcon = Icons.Default.Description,
-                                        leadingTint = if (isDark) Color(0xFFEF9A9A) else Color(0xFFD32F2F),
+                                        leadingTint = if (isDark) Color(0xFF93C5FD) else Color(0xFF1A355B),
+                                        railTopColor = if (isDark) Color(0xFF0B1E33) else Color(0xFF0E2A47),
+                                        railBottomColor = if (isDark) Color(0xFF1B3B63) else Color(0xFF1A355B),
                                         onViewPdf = {
                                             PdfGeneratorService.generateAndOpenMonthlyPdf(context, group.reports)
                                         },
@@ -941,8 +947,9 @@ fun PdfBillsScreen(
                                         summaryBadge = "$otCount OT · ₹$totalOtAmount",
                                         cardTitle = "OT Allowance Report",
                                         cardSubtitle = "$subtitlePrefix · $otCount OT Entries",
-                                        leadingIcon = Icons.Default.Schedule,
-                                        leadingTint = if (isDark) Color(0xFFFFCC80) else Color(0xFFE65100),
+                                        leadingTint = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1),
+                                        railTopColor = if (isDark) Color(0xFF0B1E33) else Color(0xFF0E2A47),
+                                        railBottomColor = if (isDark) Color(0xFF0369A1) else Color(0xFF0288D1),
                                         onViewPdf = {
                                             PdfGeneratorService.generateAndOpenOtAllowancePdf(
                                                 context,
@@ -991,8 +998,9 @@ fun PdfBillsScreen(
                                         summaryBadge = "$otCount OT · ₹$totalFoodAmount",
                                         cardTitle = "Food Allowance Report",
                                         cardSubtitle = "$subtitlePrefix · $otCount OT Entries",
-                                        leadingIcon = Icons.Default.Restaurant,
-                                        leadingTint = if (isDark) Color(0xFF80CBC4) else Color(0xFF00695C),
+                                        leadingTint = if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C),
+                                        railTopColor = if (isDark) Color(0xFF5A1E0B) else Color(0xFF7C2D12),
+                                        railBottomColor = if (isDark) Color(0xFFC2410C) else Color(0xFFEA580C),
                                         onViewPdf = {
                                             PdfGeneratorService.generateAndOpenFoodAllowancePdf(
                                                 context,
@@ -1161,39 +1169,65 @@ private fun HolidayYearModeSelectorCard(
     }
 }
 
+private fun parsePdfRailDate(monthTitle: String): Pair<String, String> {
+    val trimmed = monthTitle.trim()
+    val year = Regex("""\b(20\d{2})\b""").find(trimmed)?.value.orEmpty()
+    val lower = trimmed.lowercase(Locale.ENGLISH)
+    val primary = when {
+        lower.startsWith("calendar year") || lower.contains("holiday") -> "HOL"
+        lower.startsWith("yearly") -> "YEAR"
+        lower.startsWith("staff changes") -> "STAFF"
+        lower.startsWith("jan") -> "JAN"
+        lower.startsWith("feb") -> "FEB"
+        lower.startsWith("mar") -> "MAR"
+        lower.startsWith("apr") -> "APR"
+        lower.startsWith("may") -> "MAY"
+        lower.startsWith("jun") -> "JUN"
+        lower.startsWith("jul") -> "JUL"
+        lower.startsWith("aug") -> "AUG"
+        lower.startsWith("sep") -> "SEP"
+        lower.startsWith("oct") -> "OCT"
+        lower.startsWith("nov") -> "NOV"
+        lower.startsWith("dec") -> "DEC"
+        else -> trimmed.substringBefore(" ").take(4).uppercase(Locale.ENGLISH).ifBlank { "PDF" }
+    }
+    return primary to year
+}
+
 @Composable
 private fun MonthlyPdfBillCard(
     monthTitle: String,
     summaryBadge: String,
     cardTitle: String,
     cardSubtitle: String,
-    leadingIcon: ImageVector,
     leadingTint: Color,
+    railTopColor: Color,
+    railBottomColor: Color,
     onViewPdf: () -> Unit,
     onSharePdf: () -> Unit,
-    onDownloadPdf: () -> Unit
+    onDownloadPdf: () -> Unit,
+    railLabel: String = "PDF"
 ) {
     val context = LocalContext.current
     val isDark = isAppDarkTheme()
+    val (railPrimary, railYear) = remember(monthTitle) { parsePdfRailDate(monthTitle) }
+    val railBrush = remember(railTopColor, railBottomColor) {
+        Brush.verticalGradient(listOf(railTopColor, railBottomColor))
+    }
     val buttonBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
-    val badgeBg = if (isDark) Color(0xFF0D3B5E) else Color(0xFFE3F2FD)
-    val badgeText = if (isDark) Color(0xFF4FC3F7) else Color(0xFF1565C0)
-    val iconBoxBg = leadingTint.copy(alpha = if (isDark) 0.22f else 0.12f)
+    val badgeBg = leadingTint.copy(alpha = if (isDark) 0.18f else 0.10f)
+    val badgeBorder = leadingTint.copy(alpha = if (isDark) 0.42f else 0.30f)
     val shareBg = if (isDark) Color(0xFF2D1E36) else Color(0xFFF3E5F5)
     val shareFg = if (isDark) Color(0xFFCE93D8) else Color(0xFF7B1FA2)
     val saveBg = if (isDark) Color(0xFF0E344D) else Color(0xFFE0F2FE)
     val saveFg = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
     val cardBorderColor = if (isDark) {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
     } else {
-        Color(0xFFE7ECF3)
-    }
-    val dividerColor = if (isDark) {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
-    } else {
-        Color(0xFFF1F5F9)
+        Color(0xFFE2E8F0)
     }
 
+    // PB1 — Left Month Banner Card (Matches All Records, E8 & D1)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1212,12 +1246,60 @@ private fun MonthlyPdfBillCard(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
         ) {
-            Box(
+            // Left Full-Height Month / Type Banner Rail
+            Column(
                 modifier = Modifier
-                    .width(5.dp)
+                    .width(74.dp)
                     .fillMaxHeight()
-                    .background(leadingTint)
-            )
+                    .background(railBrush),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = railPrimary,
+                        fontSize = if (railPrimary.length <= 3) 18.sp else 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                        textAlign = TextAlign.Center
+                    )
+                    if (railYear.isNotBlank()) {
+                        Text(
+                            text = railYear,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            softWrap = false,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.25f))
+                        .padding(vertical = 4.5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = railLabel,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            // Right Content + Action Bar
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -1228,86 +1310,55 @@ private fun MonthlyPdfBillCard(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(iconBoxBg),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = leadingIcon,
-                            contentDescription = null,
-                            tint = leadingTint,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = monthTitle,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 6.dp)
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = badgeBg
-                            ) {
-                                Text(
-                                    text = summaryBadge,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = badgeText,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
                         Text(
                             text = cardTitle,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = cardSubtitle,
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = badgeBg,
+                        border = BorderStroke(0.7.dp, badgeBorder)
+                    ) {
+                        Text(
+                            text = summaryBadge,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = leadingTint,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
-
-                HorizontalDivider(color = dividerColor)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         shape = RoundedCornerShape(9.dp),
                         color = buttonBg,
                         modifier = Modifier
+                            .weight(1f)
                             .clip(RoundedCornerShape(9.dp))
                             .clickable {
                                 AppHaptics.trigger(context)
@@ -1315,19 +1366,20 @@ private fun MonthlyPdfBillCard(
                             }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            modifier = Modifier.padding(vertical = 7.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Visibility,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "View PDF",
-                                fontSize = 11.5.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1,
@@ -1336,69 +1388,49 @@ private fun MonthlyPdfBillCard(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = shareBg,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable {
-                                    AppHaptics.trigger(context)
-                                    onSharePdf()
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Share,
-                                    contentDescription = "Share PDF",
-                                    tint = shareFg,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Share",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = shareFg,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = shareBg,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onSharePdf()
                             }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Share PDF",
+                                tint = shareFg,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
+                    }
 
-                        Surface(
-                            shape = RoundedCornerShape(9.dp),
-                            color = saveBg,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable {
-                                    AppHaptics.trigger(context)
-                                    onDownloadPdf()
-                                }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Download,
-                                    contentDescription = "Download PDF",
-                                    tint = saveFg,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Save",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = saveFg,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = saveBg,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onDownloadPdf()
                             }
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = "Download PDF",
+                                tint = saveFg,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
                     }
                 }

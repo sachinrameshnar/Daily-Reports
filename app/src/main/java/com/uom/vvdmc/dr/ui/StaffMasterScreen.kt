@@ -3,9 +3,11 @@ package com.uom.vvdmc.dr.ui
 import android.app.DatePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,10 +45,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventAvailable
@@ -57,6 +61,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TableChart
@@ -407,7 +412,6 @@ private fun StaffMemberListSection(
     val activeGreenText = if (isDark) Color(0xFF81C784) else Color(0xFF15803D)
     val activeGreenBg = if (isDark) Color(0xFF143524) else Color(0xFFDCFCE7)
     val inactiveAmberText = if (isDark) Color(0xFFFFB74D) else Color(0xFFD97706)
-    val inactiveAmberBg = if (isDark) Color(0xFF3A2810) else Color(0xFFFEF3C7)
     val avatarBg = if (isDark) Color(0xFF17324A) else Color(0xFFE8F4FD)
     val deleteRed = if (isDark) Color(0xFFEF9A9A) else Color(0xFFD32F2F)
     val cardSurface = MaterialTheme.colorScheme.surface
@@ -526,6 +530,70 @@ private fun StaffMemberListSection(
                         passwordError = null
                     }
 
+                    val displayName = EmployeeNameMapper.toEnglishDisplayName(member.fullName)
+                    val initials = remember(displayName) {
+                        val words = displayName.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+                        when {
+                            words.size >= 2 -> "${words.first().first()}${words.last().first()}".uppercase()
+                            words.size == 1 -> words.first().take(2).uppercase()
+                            else -> ""
+                        }
+                    }
+                    val dialDigits = remember(member.mobile) {
+                        member.mobile.filter { it.isDigit() || it == '+' }
+                    }
+                    val canCall = dialDigits.any { it.isDigit() }
+                    val empPhoto = empPhotosMap[member.id]
+                    val railBrush = if (member.isActive) {
+                        if (isDark) {
+                            Brush.verticalGradient(listOf(Color(0xFF0B1E33), Color(0xFF0F355C)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xFF0E2A47), Color(0xFF1565C0)))
+                        }
+                    } else {
+                        if (isDark) {
+                            Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF475569)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xFF475569), Color(0xFF64748B)))
+                        }
+                    }
+                    val railStatusBg = if (member.isActive) {
+                        if (isDark) Color(0xFF15803D) else Color(0xFF16A34A)
+                    } else {
+                        if (isDark) Color(0xFFB45309) else Color(0xFFD97706)
+                    }
+                    val passBg = if (isCustomPassword) {
+                        if (isDark) accentBlue.copy(alpha = 0.16f) else Color(0xFFEFF6FF)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    }
+                    val passBorder = if (isCustomPassword) {
+                        if (isDark) accentBlue.copy(alpha = 0.45f) else Color(0xFF93C5FD)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                    val passFg = if (isCustomPassword) {
+                        if (isDark) accentBlue else Color(0xFF1565C0)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    val callBg = if (canCall) {
+                        if (isDark) Color(0xFF143322) else Color(0xFFE7F8EE)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    }
+                    val callBorder = if (canCall) {
+                        if (isDark) Color(0xFF22C55E).copy(alpha = 0.45f) else Color(0xFF86EFAC)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    }
+                    val callFg = if (canCall) {
+                        if (isDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                    }
+
+                    // E8 — Left Portrait Banner Card
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -536,25 +604,45 @@ private fun StaffMemberListSection(
                             },
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = if (isDark) {
-                            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        } else null,
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+                        border = BorderStroke(
+                            if (isDark) 0.7.dp else 1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.45f else 0.7f)
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 14.dp)
+                                .height(IntrinsicSize.Min)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                            // Left Full-Height Portrait Rail
+                            Column(
+                                modifier = Modifier
+                                    .width(82.dp)
+                                    .fillMaxHeight()
+                                    .background(railBrush),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
+                                Text(
+                                    text = empNoDisplay,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 4.dp, end = 4.dp, top = 8.dp)
+                                )
+
                                 // Avatar circle (clickable to set/change photo)
-                                val empPhoto = empPhotosMap[member.id]
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .padding(vertical = 8.dp)
+                                        .size(46.dp)
                                         .clickable {
                                             AppHaptics.trigger(context)
                                             photoTargetMember = member
@@ -563,7 +651,8 @@ private fun StaffMemberListSection(
                                     Surface(
                                         modifier = Modifier.fillMaxSize(),
                                         shape = CircleShape,
-                                        color = avatarBg
+                                        color = avatarBg,
+                                        border = BorderStroke(2.dp, Color.White)
                                     ) {
                                         if (empPhoto != null) {
                                             Image(
@@ -575,6 +664,19 @@ private fun StaffMemberListSection(
                                                     .fillMaxSize()
                                                     .clip(CircleShape)
                                             )
+                                        } else if (initials.isNotEmpty()) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = initials,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = if (member.isActive) {
+                                                        if (isDark) Color.White else Color(0xFF1D4ED8)
+                                                    } else {
+                                                        if (isDark) Color(0xFFFDE68A) else Color(0xFFB45309)
+                                                    }
+                                                )
+                                            }
                                         } else {
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
@@ -589,205 +691,278 @@ private fun StaffMemberListSection(
 
                                     Surface(
                                         modifier = Modifier
-                                            .size(18.dp)
+                                            .size(16.dp)
                                             .align(Alignment.BottomEnd),
                                         shape = CircleShape,
-                                        color = accentBlue,
-                                        border = BorderStroke(1.5.dp, cardSurface)
+                                        color = Color(0xFF0288D1),
+                                        border = BorderStroke(1.2.dp, Color.White)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 imageVector = Icons.Default.CameraAlt,
                                                 contentDescription = "Change Photo",
-                                                tint = if (isDark) Color(0xFF0B1929) else Color.White,
-                                                modifier = Modifier.size(10.dp)
+                                                tint = Color.White,
+                                                modifier = Modifier.size(8.dp)
                                             )
                                         }
                                     }
                                 }
 
-                                Spacer(modifier = Modifier.width(12.dp))
-
-                                // Name & EMP ID • Mobile
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = EmployeeNameMapper.toEnglishDisplayName(member.fullName),
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (member.isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = "$empNoDisplay • $mobileDisplay",
-                                        fontSize = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-
-                                // 3-dot Menu
-                                Box {
-                                    IconButton(
-                                        onClick = {
+                                // Bottom ACTIVE / INACTIVE strip (clickable to toggle)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(railStatusBg)
+                                        .clickable {
                                             AppHaptics.trigger(context)
-                                            menuExpanded = true
-                                        },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "More Options",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    DropdownMenu(
-                                        expanded = menuExpanded,
-                                        onDismissRequest = { menuExpanded = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text("Add / Change Photo") },
-                                            leadingIcon = {
-                                                Icon(Icons.Default.CameraAlt, contentDescription = null, tint = accentBlue)
-                                            },
-                                            onClick = {
-                                                AppHaptics.trigger(context)
-                                                menuExpanded = false
-                                                photoTargetMember = member
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Edit") },
-                                            leadingIcon = {
-                                                Icon(Icons.Default.Edit, contentDescription = null, tint = accentBlue)
-                                            },
-                                            onClick = {
-                                                AppHaptics.trigger(context)
-                                                menuExpanded = false
-                                                openEditDialog()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(if (member.isActive) "Mark Inactive" else "Mark Active")
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (member.isActive) Icons.Default.PauseCircle else Icons.Default.CheckCircle,
-                                                    contentDescription = null,
-                                                    tint = if (member.isActive) inactiveAmberText else activeGreenText
-                                                )
-                                            },
-                                            onClick = {
-                                                AppHaptics.trigger(context)
-                                                menuExpanded = false
-                                                val updated = member.copy(isActive = !member.isActive)
-                                                repository.updateStaffMember(updated)
-                                                membersList = repository.getStaffMembers()
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text("Delete", color = deleteRed) },
-                                            leadingIcon = {
-                                                Icon(Icons.Default.Delete, contentDescription = null, tint = deleteRed)
-                                            },
-                                            onClick = {
-                                                AppHaptics.trigger(context)
-                                                menuExpanded = false
-                                                memberToDelete = member
-                                            }
-                                        )
-                                    }
+                                            val updated = member.copy(isActive = !member.isActive)
+                                            repository.updateStaffMember(updated)
+                                            membersList = repository.getStaffMembers()
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (member.isActive) "ACTIVE" else "INACTIVE",
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        letterSpacing = 0.5.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(12.dp))
-                            HorizontalDivider(
-                                thickness = 0.7.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            // Right Details Column
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = displayName,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (member.isActive) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+
+                                    // 3-dot Menu
+                                    Box {
+                                        IconButton(
+                                            onClick = {
+                                                AppHaptics.trigger(context)
+                                                menuExpanded = true
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.MoreVert,
+                                                contentDescription = "More Options",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = menuExpanded,
+                                            onDismissRequest = { menuExpanded = false }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Add / Change Photo") },
+                                                leadingIcon = {
+                                                    Icon(Icons.Default.CameraAlt, contentDescription = null, tint = accentBlue)
+                                                },
+                                                onClick = {
+                                                    AppHaptics.trigger(context)
+                                                    menuExpanded = false
+                                                    photoTargetMember = member
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Edit") },
+                                                leadingIcon = {
+                                                    Icon(Icons.Default.Edit, contentDescription = null, tint = accentBlue)
+                                                },
+                                                onClick = {
+                                                    AppHaptics.trigger(context)
+                                                    menuExpanded = false
+                                                    openEditDialog()
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(if (member.isActive) "Mark Inactive" else "Mark Active")
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = if (member.isActive) Icons.Default.PauseCircle else Icons.Default.CheckCircle,
+                                                        contentDescription = null,
+                                                        tint = if (member.isActive) inactiveAmberText else activeGreenText
+                                                    )
+                                                },
+                                                onClick = {
+                                                    AppHaptics.trigger(context)
+                                                    menuExpanded = false
+                                                    val updated = member.copy(isActive = !member.isActive)
+                                                    repository.updateStaffMember(updated)
+                                                    membersList = repository.getStaffMembers()
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Delete", color = deleteRed) },
+                                                leadingIcon = {
+                                                    Icon(Icons.Default.Delete, contentDescription = null, tint = deleteRed)
+                                                },
+                                                onClick = {
+                                                    AppHaptics.trigger(context)
+                                                    menuExpanded = false
+                                                    memberToDelete = member
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(4.dp))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Phone,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Text(
+                                        text = mobileDisplay,
+                                        fontSize = 12.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(3.dp))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.DateRange,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(12.dp)
+                                    )
                                     Text(
                                         text = "Joining: ${member.joiningDate.ifBlank { "N/A" }}",
-                                        fontSize = 12.5.sp,
+                                        fontSize = 11.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isCustomPassword) {
-                                            accentBlue.copy(alpha = 0.12f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                        },
-                                        border = BorderStroke(
-                                            0.8.dp,
-                                            if (isCustomPassword) {
-                                                accentBlue.copy(alpha = 0.35f)
-                                            } else {
-                                                MaterialTheme.colorScheme.outlineVariant
-                                            }
-                                        )
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = passBg,
+                                        border = BorderStroke(0.7.dp, passBorder)
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Lock,
                                                 contentDescription = null,
-                                                tint = if (isCustomPassword) accentBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(12.dp)
+                                                tint = passFg,
+                                                modifier = Modifier.size(11.dp)
                                             )
+                                            Spacer(modifier = Modifier.width(4.dp))
                                             Text(
                                                 text = "Pass: $effectivePassword",
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (isCustomPassword) accentBlue else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = passFg,
                                                 maxLines = 1,
+                                                softWrap = false,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
 
-                                    // Active / Inactive pill on the right side of Pass (clickable to toggle)
                                     Surface(
-                                        shape = RoundedCornerShape(50),
-                                        color = if (member.isActive) activeGreenBg else inactiveAmberBg,
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = callBg,
+                                        border = BorderStroke(0.7.dp, callBorder),
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable {
-                                                AppHaptics.trigger(context)
-                                                val updated = member.copy(isActive = !member.isActive)
-                                                repository.updateStaffMember(updated)
-                                                membersList = repository.getStaffMembers()
-                                            }
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .then(
+                                                if (canCall) {
+                                                    Modifier.clickable {
+                                                        AppHaptics.trigger(context)
+                                                        try {
+                                                            val dialIntent = Intent(
+                                                                Intent.ACTION_DIAL,
+                                                                "tel:$dialDigits".toUri()
+                                                            )
+                                                            context.startActivity(dialIntent)
+                                                        } catch (_: ActivityNotFoundException) {
+                                                            Toast.makeText(
+                                                                context,
+                                                                "डायलर अ‍ॅप आढळले नाही",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                        }
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                     ) {
-                                        Text(
-                                            text = if (member.isActive) "Active" else "Inactive",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (member.isActive) activeGreenText else inactiveAmberText,
-                                            maxLines = 1,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Call,
+                                                contentDescription = "Call $displayName",
+                                                tint = callFg,
+                                                modifier = Modifier.size(11.dp)
+                                            )
+                                            Text(
+                                                text = "Call",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = callFg,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2201,89 +2376,180 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                 ) { (idx, setting) ->
                     val empNo = staffById[setting.employeeId]?.employeeNo.orEmpty()
                     val empPhoto = empPhotosMap[setting.employeeId]
-                    val (shiftColor, shiftBg) = shiftColors(setting.defaultShift)
+                    val displayName = EmployeeNameMapper.toEnglishDisplayName(setting.employeeName)
+                    val initials = remember(displayName) {
+                        val words = displayName.trim().split(Regex("""\s+""")).filter { it.isNotBlank() }
+                        when {
+                            words.size >= 2 -> "${words.first().first()}${words.last().first()}".uppercase()
+                            words.size == 1 -> words.first().take(2).uppercase()
+                            else -> ""
+                        }
+                    }
+                    val (fallbackColor, fallbackBg) = shiftColors(setting.defaultShift)
+                    val d1ShiftColor = when (setting.defaultShift) {
+                        DutyShift.FIRST -> if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+                        DutyShift.SECOND -> if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+                        DutyShift.THIRD -> if (isDark) Color(0xFFA5B4FC) else Color(0xFF4338CA)
+                        else -> fallbackColor
+                    }
+                    val d1ShiftBg = when (setting.defaultShift) {
+                        DutyShift.FIRST -> if (isDark) Color(0xFF0F2D42) else Color(0xFFE0F2FE)
+                        DutyShift.SECOND -> if (isDark) Color(0xFF3B2112) else Color(0xFFFFF7ED)
+                        DutyShift.THIRD -> if (isDark) Color(0xFF232046) else Color(0xFFEEF2FF)
+                        else -> fallbackBg
+                    }
+                    val railBrush = when (setting.defaultShift) {
+                        DutyShift.FIRST -> if (isDark) {
+                            Brush.verticalGradient(listOf(Color(0xFF0B1E33), Color(0xFF0369A1)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xFF0E2A47), Color(0xFF0288D1)))
+                        }
+                        DutyShift.SECOND -> if (isDark) {
+                            Brush.verticalGradient(listOf(Color(0xFF5A1E0B), Color(0xFFC2410C)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xFF7C2D12), Color(0xFFEA580C)))
+                        }
+                        DutyShift.THIRD -> if (isDark) {
+                            Brush.verticalGradient(listOf(Color(0xFF1E1B4B), Color(0xFF4338CA)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xFF312E81), Color(0xFF4F46E5)))
+                        }
+                        else -> Brush.verticalGradient(listOf(fallbackColor.copy(alpha = 0.85f), fallbackColor))
+                    }
+                    val shiftBadgeText = when (setting.defaultShift) {
+                        DutyShift.FIRST -> "1ST SHIFT"
+                        DutyShift.SECOND -> "2ND SHIFT"
+                        DutyShift.THIRD -> "3RD SHIFT"
+                        else -> setting.defaultShift.code
+                    }
+                    val shiftChipLabel = when (setting.defaultShift) {
+                        DutyShift.FIRST -> "1ST (07–15)"
+                        DutyShift.SECOND -> "2ND (15–23)"
+                        DutyShift.THIRD -> "3RD (23–07)"
+                        else -> setting.defaultShift.code
+                    }
+                    val initialsFg = when (setting.defaultShift) {
+                        DutyShift.FIRST -> if (isDark) Color.White else Color(0xFF1D4ED8)
+                        DutyShift.SECOND -> if (isDark) Color.White else Color(0xFFC2410C)
+                        DutyShift.THIRD -> if (isDark) Color.White else Color(0xFF3730A3)
+                        else -> if (isDark) Color.White else fallbackColor
+                    }
+                    val shortOff = marathiShortDays[setting.weeklyOffDay] ?: setting.weeklyOffDay.take(3)
 
+                    // D1 — Left Shift Banner Card (Matches E8)
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, cardBorder),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp)
+                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Min)
                         ) {
-                            // Shift-colored Left Accent Bar
-                            Box(
+                            // Left Full-Height Shift-Colored Portrait Rail
+                            Column(
                                 modifier = Modifier
-                                    .width(4.dp)
+                                    .width(76.dp)
                                     .fillMaxHeight()
-                                    .background(shiftColor)
-                            )
+                                    .background(railBrush),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = empNo.ifBlank { "#${idx + 1}" },
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 4.dp, end = 4.dp, top = 8.dp)
+                                )
+
+                                Surface(
+                                    modifier = Modifier
+                                        .padding(vertical = 6.dp)
+                                        .size(40.dp),
+                                    shape = CircleShape,
+                                    color = avatarBg,
+                                    border = BorderStroke(1.8.dp, Color.White)
+                                ) {
+                                    if (empPhoto != null) {
+                                        Image(
+                                            bitmap = empPhoto,
+                                            contentDescription = setting.employeeName,
+                                            contentScale = ContentScale.Crop,
+                                            alignment = Alignment.TopCenter,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(CircleShape)
+                                        )
+                                    } else if (initials.isNotEmpty()) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = initials,
+                                                fontSize = 13.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = initialsFg
+                                            )
+                                        }
+                                    } else {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Person,
+                                                contentDescription = setting.employeeName,
+                                                tint = initialsFg,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color.Black.copy(alpha = 0.25f))
+                                        .padding(vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = shiftBadgeText,
+                                        fontSize = 8.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        letterSpacing = 0.3.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
 
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    .padding(horizontal = 11.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                // Card Header: Avatar + Name + Shift Code Badge
+                                // Card Header: Name + Saved / Save Pill
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Surface(
-                                        modifier = Modifier.size(40.dp),
-                                        shape = CircleShape,
-                                        color = avatarBg
-                                    ) {
-                                        if (empPhoto != null) {
-                                            Image(
-                                                bitmap = empPhoto,
-                                                contentDescription = setting.employeeName,
-                                                contentScale = ContentScale.Crop,
-                                                alignment = Alignment.TopCenter,
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .clip(CircleShape)
-                                            )
-                                        } else {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Person,
-                                                    contentDescription = setting.employeeName,
-                                                    tint = accentBlue,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.width(10.dp))
-
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = EmployeeNameMapper.toEnglishDisplayName(setting.employeeName),
-                                            fontSize = 14.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        val subLine = buildString {
-                                            append(setting.defaultShift.label)
-                                            if (empNo.isNotBlank()) append(" • $empNo")
-                                        }
-                                        Text(
-                                            text = subLine,
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Text(
+                                        text = displayName,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
 
                                     Spacer(modifier = Modifier.width(6.dp))
 
@@ -2292,6 +2558,12 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                             EmployeeNameMapper.matchesSamePerson(it.employeeName, setting.employeeName)
                                     }
                                     val isCardDirty = setting != savedSetting
+                                    val saveBtnColor = if (isCardDirty) {
+                                        Color(0xFFD97706)
+                                    } else {
+                                        if (isDark) accentBlue else Color(0xFF1565C0)
+                                    }
+                                    val saveBtnFg = if (!isCardDirty && isDark) Color(0xFF0B1929) else Color.White
                                     Surface(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(50))
@@ -2300,24 +2572,26 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                                 saveCurrentSchedule()
                                             },
                                         shape = RoundedCornerShape(50),
-                                        color = if (isCardDirty) Color(0xFFD97706) else accentBlue
+                                        color = saveBtnColor
                                     ) {
                                         Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Default.Save,
-                                                contentDescription = "Save",
-                                                tint = if (!isCardDirty && isDark) Color(0xFF0B1929) else Color.White,
-                                                modifier = Modifier.size(13.dp)
+                                                imageVector = if (isCardDirty) Icons.Default.Save else Icons.Default.Check,
+                                                contentDescription = if (isCardDirty) "Save" else "Saved",
+                                                tint = saveBtnFg,
+                                                modifier = Modifier.size(11.dp)
                                             )
                                             Text(
                                                 text = if (isCardDirty) "Save" else "Saved",
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (!isCardDirty && isDark) Color(0xFF0B1929) else Color.White
+                                                color = saveBtnFg,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -2326,46 +2600,47 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                 // Interactive Dropdown Pills: Weekly Off & Duty Shift
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     var offExpanded by remember { mutableStateOf(false) }
-                                    Box(modifier = Modifier.weight(1f)) {
+                                    Box(modifier = Modifier.weight(0.95f)) {
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .clickable {
                                                     AppHaptics.trigger(context)
                                                     offExpanded = true
                                                 },
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(8.dp),
                                             color = offChipBg,
-                                            border = BorderStroke(1.dp, accentOrange.copy(alpha = 0.35f))
+                                            border = BorderStroke(0.8.dp, accentOrange.copy(alpha = 0.4f))
                                         ) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    .padding(horizontal = 7.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                                                     modifier = Modifier.weight(1f)
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Weekend,
                                                         contentDescription = null,
                                                         tint = accentOrange,
-                                                        modifier = Modifier.size(15.dp)
+                                                        modifier = Modifier.size(12.dp)
                                                     )
                                                     Text(
-                                                        text = "Off: ${setting.weeklyOffDay}",
-                                                        fontSize = 12.sp,
+                                                        text = shortOff,
+                                                        fontSize = 11.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = accentOrange,
                                                         maxLines = 1,
+                                                        softWrap = false,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
@@ -2373,7 +2648,7 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                                     imageVector = Icons.Default.KeyboardArrowDown,
                                                     contentDescription = null,
                                                     tint = accentOrange,
-                                                    modifier = Modifier.size(15.dp)
+                                                    modifier = Modifier.size(13.dp)
                                                 )
                                             }
                                         }
@@ -2412,51 +2687,52 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                     }
 
                                     var shiftExpanded by remember { mutableStateOf(false) }
-                                    Box(modifier = Modifier.weight(1f)) {
+                                    Box(modifier = Modifier.weight(1.2f)) {
                                         Surface(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .clickable {
                                                     AppHaptics.trigger(context)
                                                     shiftExpanded = true
                                                 },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = shiftBg,
-                                            border = BorderStroke(1.dp, shiftColor.copy(alpha = 0.35f))
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = d1ShiftBg,
+                                            border = BorderStroke(0.8.dp, d1ShiftColor.copy(alpha = 0.4f))
                                         ) {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    .padding(horizontal = 7.dp, vertical = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
                                                 Row(
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                                                     modifier = Modifier.weight(1f)
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Default.Schedule,
                                                         contentDescription = null,
-                                                        tint = shiftColor,
-                                                        modifier = Modifier.size(15.dp)
+                                                        tint = d1ShiftColor,
+                                                        modifier = Modifier.size(12.dp)
                                                     )
                                                     Text(
-                                                        text = "Shift: ${setting.defaultShift.code}",
-                                                        fontSize = 12.sp,
+                                                        text = shiftChipLabel,
+                                                        fontSize = 10.5.sp,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = shiftColor,
+                                                        color = d1ShiftColor,
                                                         maxLines = 1,
+                                                        softWrap = false,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                                 Icon(
                                                     imageVector = Icons.Default.KeyboardArrowDown,
                                                     contentDescription = null,
-                                                    tint = shiftColor,
-                                                    modifier = Modifier.size(15.dp)
+                                                    tint = d1ShiftColor,
+                                                    modifier = Modifier.size(13.dp)
                                                 )
                                             }
                                         }
@@ -2466,12 +2742,13 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                         ) {
                                             assignableShifts.forEach { shift ->
                                                 val isShiftSelected = setting.defaultShift == shift
+                                                val (optColor, _) = shiftColors(shift)
                                                 DropdownMenuItem(
                                                     text = {
                                                         Text(
                                                             text = shift.label,
                                                             fontWeight = if (isShiftSelected) FontWeight.Bold else FontWeight.Normal,
-                                                            color = if (isShiftSelected) shiftColor else MaterialTheme.colorScheme.onSurface
+                                                            color = if (isShiftSelected) optColor else MaterialTheme.colorScheme.onSurface
                                                         )
                                                     },
                                                     trailingIcon = {
@@ -2479,7 +2756,7 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                                             Icon(
                                                                 imageVector = Icons.Default.Check,
                                                                 contentDescription = null,
-                                                                tint = shiftColor,
+                                                                tint = optColor,
                                                                 modifier = Modifier.size(16.dp)
                                                             )
                                                         }
@@ -2498,11 +2775,11 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                 // Compact Page Numbers Row
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     CompactPageNoField(
-                                        label = "Food Page No.",
+                                        label = "Food Pg",
                                         value = setting.foodPageNo,
                                         onValueChange = { newVal ->
                                             settingsList[idx] = setting.copy(foodPageNo = newVal.filter { it.isDigit() })
@@ -2512,7 +2789,7 @@ private fun MonthlyScheduleTableSection(repository: StaffRepository) {
                                         modifier = Modifier.weight(1f)
                                     )
                                     CompactPageNoField(
-                                        label = "OT Page No.",
+                                        label = "OT Pg",
                                         value = setting.otPageNo,
                                         onValueChange = { newVal ->
                                             settingsList[idx] = setting.copy(otPageNo = newVal.filter { it.isDigit() })
@@ -2630,34 +2907,36 @@ private fun CompactPageNoField(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.height(36.dp),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, borderColor)
+        modifier = modifier.height(31.dp),
+        shape = RoundedCornerShape(7.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = BorderStroke(0.7.dp, borderColor)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 9.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
-                text = "$label:",
-                fontSize = 11.sp,
+                text = label,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
             Box(
                 modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart
+                contentAlignment = Alignment.CenterEnd
             ) {
                 if (value.isEmpty()) {
                     Text(
                         text = "-",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                     )
                 }
                 BasicTextField(
@@ -2667,8 +2946,9 @@ private fun CompactPageNoField(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     textStyle = TextStyle(
                         color = MaterialTheme.colorScheme.onSurface,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.End
                     ),
                     cursorBrush = SolidColor(accentColor),
                     modifier = Modifier.fillMaxWidth()
