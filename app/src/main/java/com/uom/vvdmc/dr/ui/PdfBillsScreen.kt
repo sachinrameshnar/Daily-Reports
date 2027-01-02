@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -12,6 +14,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,20 +36,26 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderShared
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -130,14 +139,26 @@ private const val DEFAULT_STAFF_CHANGES_URL =
 
 private enum class PdfBillSection(
     val title: String,
+    val folderTitle: String,
+    val chipTitle: String,
+    val badgeText: String,
     val icon: ImageVector
 ) {
-    DAILY_REPORTS("Daily Report", Icons.Outlined.Description),
-    OT_ALLOWANCE("OT Allowance", Icons.Outlined.Schedule),
-    FOOD_ALLOWANCE("Food Allowance", Icons.Default.Restaurant),
-    HOLIDAY_SPECIAL_LEAVE("Holiday & Leave", Icons.Default.EventAvailable),
-    YEARLY_ALLOWANCE("Yearly Paid", Icons.AutoMirrored.Outlined.ReceiptLong),
-    STAFF_CHANGES("Staff Changes", Icons.Default.FolderShared)
+    DAILY_REPORTS("Daily Report", "Daily Reports", "Daily", "PDF", Icons.Outlined.Description),
+    OT_ALLOWANCE("OT Allowance", "OT Allowance", "OT", "PDF", Icons.Outlined.Schedule),
+    FOOD_ALLOWANCE("Food Allowance", "Food Allowance", "Food", "PDF", Icons.Default.Restaurant),
+    HOLIDAY_SPECIAL_LEAVE("Holiday & Leave", "Holiday & Leave", "Holiday", "PDF", Icons.Default.EventAvailable),
+    YEARLY_ALLOWANCE("Yearly Paid", "Yearly Paid", "Yearly", "PDF", Icons.AutoMirrored.Outlined.ReceiptLong),
+    STAFF_CHANGES("Staff Changes", "Staff Changes", "Staff", "DRIVE", Icons.Default.FolderShared)
+}
+
+private fun pdfSectionAccent(section: PdfBillSection, isDark: Boolean): Color = when (section) {
+    PdfBillSection.DAILY_REPORTS -> if (isDark) Color(0xFF60A5FA) else Color(0xFF1A355B)
+    PdfBillSection.OT_ALLOWANCE -> if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+    PdfBillSection.FOOD_ALLOWANCE -> if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+    PdfBillSection.HOLIDAY_SPECIAL_LEAVE -> if (isDark) Color(0xFF34D399) else Color(0xFF059669)
+    PdfBillSection.YEARLY_ALLOWANCE -> if (isDark) Color(0xFFA78BFA) else Color(0xFF7C3AED)
+    PdfBillSection.STAFF_CHANGES -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
 }
 
 
@@ -202,9 +223,20 @@ fun PdfBillsScreen(
             PdfBillSection.STAFF_CHANGES
         )
     }
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleSections.size })
-    PagerSwipeHaptics(pagerState)
+    val specialSections = remember {
+        listOf(
+            PdfBillSection.HOLIDAY_SPECIAL_LEAVE,
+            PdfBillSection.YEARLY_ALLOWANCE,
+            PdfBillSection.STAFF_CHANGES
+        )
+    }
+    var activeSpecialPage by rememberSaveable { mutableStateOf<Int?>(null) }
     val coroutineScope = rememberCoroutineScope()
+
+    BackHandler(enabled = activeSpecialPage != null) {
+        AppHaptics.trigger(context)
+        activeSpecialPage = null
+    }
 
     val isDark = isAppDarkTheme()
     val headerBlue = if (isDark) Color(0xFF01579B) else Color(0xFF0288D1)
@@ -308,34 +340,54 @@ fun PdfBillsScreen(
             }
     }
 
-    val currentMonthKey = remember {
-        LocalDate.now().format(DateTimeFormatter.ofPattern("MM-yyyy"))
+    val currentYearInt = remember { LocalDate.now().year }
+    val reportYears = remember(monthlyGroups) {
+        monthlyGroups.map { it.sortKey / 100 }.distinct().sortedDescending()
     }
-    val reportMonthKeys = remember(monthlyGroups) {
-        monthlyGroups.map { it.monthKey }.distinct()
+    val holidayYearOptions = remember(holidayLeaveSyncVersion) {
+        PublicHolidayLeaveStore.getYearOptions(context, YearPeriodType.CALENDAR)
     }
-    val latestReportMonthKey = reportMonthKeys.firstOrNull()
-    val monthOptions = remember(reportMonthKeys) {
-        mergeDynamicAndReportMonthChoices(reportMonthKeys)
+    val holidayYearInts = remember(holidayYearOptions) {
+        holidayYearOptions.map { PublicHolidayLeaveStore.extractStartYear(it) }
     }
-    var selectedMonthKey by rememberSaveable {
-        mutableStateOf(latestReportMonthKey ?: currentMonthKey)
+    val availableYears = remember(reportYears, holidayYearInts, currentYearInt) {
+        (reportYears + holidayYearInts + currentYearInt).distinct().sortedDescending()
     }
-    val filteredMonthlyGroups = remember(monthlyGroups, selectedMonthKey) {
-        if (selectedMonthKey == "ALL") {
+    val latestReportYearKey = remember(reportYears, currentYearInt) {
+        (reportYears.firstOrNull() ?: currentYearInt).toString()
+    }
+    var selectedYearKey by rememberSaveable {
+        mutableStateOf(latestReportYearKey)
+    }
+    var yearDropdownExpanded by remember { mutableStateOf(false) }
+
+    val filteredMonthlyGroups = remember(monthlyGroups, selectedYearKey) {
+        if (selectedYearKey == "ALL") {
             monthlyGroups
         } else {
-            monthlyGroups.filter { it.monthKey == selectedMonthKey }
+            val selectedYear = selectedYearKey.toIntOrNull() ?: currentYearInt
+            monthlyGroups.filter { it.sortKey / 100 == selectedYear }
         }
     }
-    val yearlyReportYears = remember(monthlyGroups, selectedMonthKey) {
-        if (selectedMonthKey == "ALL") {
-            monthlyGroups.map { it.sortKey / 100 }.distinct().sortedDescending()
+    val yearlyReportYears = remember(monthlyGroups, selectedYearKey, currentYearInt) {
+        if (selectedYearKey == "ALL") {
+            reportYears
         } else {
-            val selectedYear = normalizeDigits(selectedMonthKey).split("-").getOrNull(1)?.toIntOrNull()
-                ?: LocalDate.now().year
+            val selectedYear = selectedYearKey.toIntOrNull() ?: currentYearInt
             listOf(selectedYear)
         }
+    }
+
+    var expandedMonthKey by rememberSaveable(selectedYearKey) {
+        mutableStateOf<String?>(null)
+    }
+    var userToggledAccordion by rememberSaveable(selectedYearKey) {
+        mutableStateOf(false)
+    }
+    val effectiveExpandedMonthKey = if (userToggledAccordion) {
+        expandedMonthKey
+    } else {
+        filteredMonthlyGroups.firstOrNull()?.monthKey
     }
 
     val lockedStaffMember = remember(allStaffMembers, normalizedLockedEmployee) {
@@ -352,9 +404,6 @@ fun PdfBillsScreen(
         }
     }
 
-    val holidayYearOptions = remember(holidayLeaveSyncVersion) {
-        PublicHolidayLeaveStore.getYearOptions(context, YearPeriodType.CALENDAR)
-    }
     var selectedHolidayYearKey by rememberSaveable {
         mutableStateOf("AUTO")
     }
@@ -362,16 +411,16 @@ fun PdfBillsScreen(
 
     val holidayYearsForDisplay = remember(
         holidayYearOptions,
-        selectedMonthKey,
-        selectedHolidayYearKey
+        selectedYearKey,
+        selectedHolidayYearKey,
+        currentYearInt
     ) {
         if (selectedHolidayYearKey != "AUTO" && selectedHolidayYearKey in holidayYearOptions) {
             listOf(selectedHolidayYearKey)
-        } else if (selectedMonthKey == "ALL") {
+        } else if (selectedYearKey == "ALL") {
             holidayYearOptions.sortedByDescending { PublicHolidayLeaveStore.extractStartYear(it) }
         } else {
-            val parts = normalizeDigits(selectedMonthKey).split("-")
-            val selectedYear = parts.getOrNull(1)?.toIntOrNull() ?: LocalDate.now().year
+            val selectedYear = selectedYearKey.toIntOrNull() ?: currentYearInt
             listOf(PublicHolidayLeaveStore.formatCalendarYearKey(selectedYear))
         }
     }
@@ -416,173 +465,367 @@ fun PdfBillsScreen(
             )
         }
 
-        // Month Switcher Card matching Monthly Duty / All Records / Allowance
-        MonthSwitcherCard(
-            selectedMonthKey = selectedMonthKey,
-            monthOptions = monthOptions,
-            onSelectMonthKey = { selectedMonthKey = it },
-            includeAllOption = true,
-            allOptionKey = "ALL",
-            allOptionLabel = "All Months",
-            fallbackStepMonthKey = latestReportMonthKey ?: currentMonthKey,
+        // PY4 — Year Switcher Bar (switches full year with month-wise stack below)
+        PdfYearSwitcherBar(
+            selectedYearKey = selectedYearKey,
+            availableYears = availableYears,
+            dropdownExpanded = yearDropdownExpanded,
+            onDropdownExpandChange = { yearDropdownExpanded = it },
+            onSelectYearKey = { newKey ->
+                selectedYearKey = newKey
+                yearDropdownExpanded = false
+            },
+            isDark = isDark,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
         )
 
-        // Clean 2x3 Category Tile Grid (readable on compact phones, all 6 options visible at once)
-        val tileColumns = 3
-        val sectionRows = remember(visibleSections) { visibleSections.chunked(tileColumns) }
-        val selectedTileBg = if (isDark) Color(0xFF0288D1) else Color(0xFF1A355B)
-        val unselectedTileBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-        val unselectedBorderColor = if (isDark) {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-        } else {
-            Color(0xFFE2E8F0)
+        val activeYearDisplay = remember(selectedYearKey) {
+            if (selectedYearKey == "ALL") "All Years" else "Year $selectedYearKey"
+        }
+        val targetHolidayStaffMembers = remember(lockedStaffMember, selectedEmployeeFilter, allStaffMembers) {
+            if (lockedStaffMember != null) {
+                listOf(lockedStaffMember)
+            } else if (!selectedEmployeeFilter.isNullOrBlank()) {
+                val match = allStaffMembers.firstOrNull {
+                    EmployeeNameMapper.matchesSamePerson(it.fullName, selectedEmployeeFilter)
+                } ?: StaffMember(id = selectedEmployeeFilter, fullName = selectedEmployeeFilter, employeeNo = "")
+                listOf(match)
+            } else {
+                allStaffMembers.filter { it.isActive }.ifEmpty { allStaffMembers }
+            }
+        }
+        val yearlySummariesByYear = remember(
+            reports,
+            yearlyReportYears,
+            otRate,
+            foodRate,
+            selectedYearlyEmployeeFilter,
+            allowancePaidSyncVersion,
+            staffSyncVersion,
+            dateRateOverrides
+        ) {
+            yearlyReportYears.associateWith { year ->
+                PdfGeneratorService.buildYearlyPaidSummaries(
+                    context = context,
+                    reports = reports,
+                    year = year,
+                    otRate = otRate,
+                    foodRate = foodRate,
+                    employeeNameFilter = selectedYearlyEmployeeFilter
+                )
+            }
         }
 
-        Column(
+        // PY4 — 3 Yearly Quick Section Pills (Holiday | Yearly | Drive)
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            sectionRows.forEachIndexed { rowIndex, rowItems ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    rowItems.forEachIndexed { colIndex, section ->
-                        val pageIdx = rowIndex * tileColumns + colIndex
-                        val isSelected = pagerState.currentPage == pageIdx
-                        val tileBg by animateColorAsState(
-                            targetValue = if (isSelected) selectedTileBg else unselectedTileBg,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "pdf_tile_bg_$pageIdx"
-                        )
-                        val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "pdf_tile_fg_$pageIdx"
-                        )
-                        val tileBorderColor by animateColorAsState(
-                            targetValue = if (isSelected) Color.Transparent else unselectedBorderColor,
-                            animationSpec = tween(durationMillis = 220),
-                            label = "pdf_tile_border_$pageIdx"
-                        )
+            Py4QuickSectionButton(
+                label = "Holiday",
+                icon = Icons.Default.EventAvailable,
+                isSelected = activeSpecialPage == 0,
+                lightBg = Color(0xFFECFDF5),
+                lightBorder = Color(0xFFA7F3D0),
+                lightFg = Color(0xFF065F46),
+                lightIcon = Color(0xFF059669),
+                darkBg = Color(0xFF064E3B),
+                darkBorder = Color(0xFF059669),
+                darkFg = Color(0xFFA7F3D0),
+                isDark = isDark,
+                onClick = {
+                    activeSpecialPage = if (activeSpecialPage == 0) null else 0
+                },
+                modifier = Modifier.weight(1f)
+            )
+            Py4QuickSectionButton(
+                label = "Yearly",
+                icon = Icons.AutoMirrored.Outlined.ReceiptLong,
+                isSelected = activeSpecialPage == 1,
+                lightBg = Color(0xFFF5F3FF),
+                lightBorder = Color(0xFFDDD6FE),
+                lightFg = Color(0xFF5B21B6),
+                lightIcon = Color(0xFF7C3AED),
+                darkBg = Color(0xFF2E1065),
+                darkBorder = Color(0xFF7C3AED),
+                darkFg = Color(0xFFDDD6FE),
+                isDark = isDark,
+                onClick = {
+                    activeSpecialPage = if (activeSpecialPage == 1) null else 1
+                },
+                modifier = Modifier.weight(1f)
+            )
+            Py4QuickSectionButton(
+                label = "Drive",
+                icon = Icons.Default.FolderShared,
+                isSelected = activeSpecialPage == 2,
+                lightBg = Color(0xFFF0FDFA),
+                lightBorder = Color(0xFF99F6E4),
+                lightFg = Color(0xFF115E59),
+                lightIcon = Color(0xFF0F766E),
+                darkBg = Color(0xFF134E4A),
+                darkBorder = Color(0xFF0F766E),
+                darkFg = Color(0xFF99F6E4),
+                isDark = isDark,
+                onClick = {
+                    activeSpecialPage = if (activeSpecialPage == 2) null else 2
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
 
-                        Surface(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    AppHaptics.trigger(context)
-                                    coroutineScope.launch {
-                                        pagerState.animateScrollToPage(pageIdx)
-                                    }
-                                },
-                            shape = RoundedCornerShape(14.dp),
-                            color = tileBg,
-                            border = BorderStroke(1.dp, tileBorderColor),
-                            shadowElevation = if (isSelected) 2.dp else 0.dp
+        AnimatedContent(
+            targetState = activeSpecialPage != null,
+            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+            label = "py4_view_transition",
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) { isSpecialOpen ->
+            if (!isSpecialOpen) {
+                if (filteredMonthlyGroups.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                         ) {
                             Column(
                                 modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 6.dp, vertical = 9.dp),
+                                    .fillMaxWidth()
+                                    .padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Icon(
-                                    imageVector = section.icon,
-                                    contentDescription = section.title,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(20.dp)
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = accentBlue,
+                                    modifier = Modifier.size(44.dp)
                                 )
                                 Text(
-                                    text = section.title,
-                                    color = contentColor,
-                                    fontSize = 12.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = if (monthlyGroups.isEmpty()) {
+                                        "कोणताही अहवाल उपलब्ध नाही"
+                                    } else {
+                                        "$activeYearDisplay साठी अहवाल उपलब्ध नाही"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = if (monthlyGroups.isEmpty()) {
+                                        "PDF पाहण्यासाठी प्रथम Daily Entry मध्ये दैनिक अहवाल जतन करा."
+                                    } else {
+                                        "कृपया वरून दुसरे वर्ष किंवा 'All Years' निवडा."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
                     }
-                    repeat(tileColumns - rowItems.size) {
-                        Spacer(modifier = Modifier.weight(1f))
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (lockedEmployeeName == null) {
+                            item(key = "py4_employee_selector") {
+                                PdfEmployeeSelectorCard(
+                                    selectedEmployee = selectedEmployee,
+                                    isCombinedSelected = selectedEmployeeFilter == null,
+                                    employeePhoto = selectedEmployeeFilter?.let { findPhotoForEmployee(it) },
+                                    employeeOptions = employeeOptions,
+                                    expanded = employeeDropdownExpanded,
+                                    onExpandChange = { employeeDropdownExpanded = it },
+                                    onSelectEmployee = {
+                                        selectedEmployee = it
+                                        employeeDropdownExpanded = false
+                                    },
+                                    accentBlue = selectorAccentBlue,
+                                    labelMuted = labelMuted,
+                                    avatarBg = avatarBg,
+                                    cardBorderColor = cardBorderColor
+                                )
+                            }
+                        }
+
+                        items(
+                            items = filteredMonthlyGroups,
+                            key = { "py4_month_${it.sortKey}" }
+                        ) { group ->
+                            val isExpanded = effectiveExpandedMonthKey == group.monthKey
+                            val daysCount = group.reports.size
+                            val totalPages = ((daysCount + 1) / 2) + 1
+                            val otCount = countMonthOtDuties(group.reports, selectedEmployeeFilter)
+                            val otAmount = calculateMonthOtAmount(
+                                reports = group.reports,
+                                defaultOtRate = otRate,
+                                overridesMap = dateRateOverrides,
+                                employeeFilter = selectedEmployeeFilter
+                            )
+                            val foodAmount = calculateMonthFoodAmount(
+                                reports = group.reports,
+                                defaultFoodRate = foodRate,
+                                overridesMap = dateRateOverrides,
+                                employeeFilter = selectedEmployeeFilter
+                            )
+
+                            Py4MonthAccordionCard(
+                                group = group,
+                                isExpanded = isExpanded,
+                                daysCount = daysCount,
+                                totalPages = totalPages,
+                                otCount = otCount,
+                                otAmount = otAmount,
+                                foodAmount = foodAmount,
+                                isDark = isDark,
+                                cardBorderColor = cardBorderColor,
+                                onToggleExpand = {
+                                    userToggledAccordion = true
+                                    expandedMonthKey = if (isExpanded) null else group.monthKey
+                                },
+                                onViewDaily = {
+                                    PdfGeneratorService.generateAndOpenMonthlyPdf(context, group.reports)
+                                },
+                                onShareDaily = {
+                                    PdfGeneratorService.generateAndShareMonthlyPdf(context, group.reports)
+                                },
+                                onDownloadDaily = {
+                                    PdfGeneratorService.generateAndDownloadMonthlyPdf(context, group.reports)
+                                },
+                                onViewOt = {
+                                    PdfGeneratorService.generateAndOpenOtAllowancePdf(
+                                        context, group.reports, otRate, selectedEmployeeFilter, showSummaryForAll = false
+                                    )
+                                },
+                                onShareOt = {
+                                    PdfGeneratorService.generateAndShareOtAllowancePdf(
+                                        context, group.reports, otRate, selectedEmployeeFilter, showSummaryForAll = false
+                                    )
+                                },
+                                onDownloadOt = {
+                                    PdfGeneratorService.generateAndDownloadOtAllowancePdf(
+                                        context, group.reports, otRate, selectedEmployeeFilter, showSummaryForAll = false
+                                    )
+                                },
+                                onViewFood = {
+                                    PdfGeneratorService.generateAndOpenFoodAllowancePdf(
+                                        context, group.reports, foodRate, selectedEmployeeFilter, showSummaryForAll = false
+                                    )
+                                },
+                                onShareFood = {
+                                    PdfGeneratorService.generateAndShareFoodAllowancePdf(
+                                        context, group.reports, foodRate, selectedEmployeeFilter, showSummaryForAll = false
+                                    )
+                                },
+                                onDownloadFood = {
+                                    PdfGeneratorService.generateAndDownloadFoodAllowancePdf(
+                                        context, group.reports, foodRate, selectedEmployeeFilter, showSummaryForAll = false
+                                    )
+                                }
+                            )
+                        }
                     }
                 }
-            }
-        }
-
-        HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) { pageIndex ->
-            val section = visibleSections[pageIndex]
-            val targetHolidayStaffMembers = remember(lockedStaffMember, selectedEmployeeFilter, allStaffMembers) {
-                if (lockedStaffMember != null) {
-                    listOf(lockedStaffMember)
-                } else if (!selectedEmployeeFilter.isNullOrBlank()) {
-                    val match = allStaffMembers.firstOrNull {
-                        EmployeeNameMapper.matchesSamePerson(it.fullName, selectedEmployeeFilter)
-                    } ?: StaffMember(id = selectedEmployeeFilter, fullName = selectedEmployeeFilter, employeeNo = "")
-                    listOf(match)
-                } else {
-                    allStaffMembers.filter { it.isActive }.ifEmpty { allStaffMembers }
+            } else {
+                val pagerState = rememberPagerState(
+                    initialPage = (activeSpecialPage ?: 0).coerceIn(0, specialSections.lastIndex),
+                    pageCount = { specialSections.size }
+                )
+                PagerSwipeHaptics(pagerState)
+                LaunchedEffect(pagerState.currentPage) {
+                    activeSpecialPage = pagerState.currentPage
                 }
-            }
 
-            val hasItemsForSection = when (section) {
-                PdfBillSection.YEARLY_ALLOWANCE -> reports.isNotEmpty() && yearlyReportYears.isNotEmpty()
-                PdfBillSection.HOLIDAY_SPECIAL_LEAVE -> targetHolidayStaffMembers.isNotEmpty() && holidayYearsForDisplay.isNotEmpty()
-                else -> filteredMonthlyGroups.isNotEmpty()
-            }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    activeSpecialPage = null
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back to Months",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Months",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
 
-            val yearlySummariesByYear = remember(
-                section,
-                reports,
-                yearlyReportYears,
-                otRate,
-                foodRate,
-                selectedYearlyEmployeeFilter,
-                allowancePaidSyncVersion,
-                staffSyncVersion,
-                dateRateOverrides
-            ) {
-                if (section == PdfBillSection.YEARLY_ALLOWANCE) {
-                    yearlyReportYears.associateWith { year ->
-                        PdfGeneratorService.buildYearlyPaidSummaries(
-                            context = context,
-                            reports = reports,
-                            year = year,
-                            otRate = otRate,
-                            foodRate = foodRate,
-                            employeeNameFilter = selectedYearlyEmployeeFilter
+                        val currentSection = specialSections[pagerState.currentPage]
+                        Text(
+                            text = currentSection.folderTitle,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = pdfSectionAccent(currentSection, isDark),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                } else {
-                    emptyMap()
-                }
-            }
+
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) { pageIndex ->
+                        val section = specialSections[pageIndex]
+
+                        val hasItemsForSection = when (section) {
+                            PdfBillSection.YEARLY_ALLOWANCE -> reports.isNotEmpty() && yearlyReportYears.isNotEmpty()
+                            PdfBillSection.HOLIDAY_SPECIAL_LEAVE -> targetHolidayStaffMembers.isNotEmpty() && holidayYearsForDisplay.isNotEmpty()
+                            else -> filteredMonthlyGroups.isNotEmpty()
+                        }
 
             if (!hasItemsForSection) {
                 val emptyTitle = if (monthlyGroups.isEmpty()) {
                     "कोणताही अहवाल उपलब्ध नाही"
                 } else {
-                    "${formatMonthDisplay(selectedMonthKey)} साठी अहवाल उपलब्ध नाही"
+                    "$activeYearDisplay साठी अहवाल उपलब्ध नाही"
                 }
                 val emptySubtitle = if (monthlyGroups.isEmpty()) {
                     "${section.title} PDF पाहण्यासाठी प्रथम Daily Entry मध्ये दैनिक अहवाल जतन करा."
                 } else {
-                    "कृपया वरून दुसरा महिना किंवा 'All Months' निवडा."
+                    "कृपया वरून दुसरे वर्ष किंवा 'All Years' निवडा."
                 }
                 Box(
                     modifier = Modifier
@@ -1038,6 +1281,519 @@ fun PdfBillsScreen(
                     }
                 }
             }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfYearSwitcherBar(
+    selectedYearKey: String,
+    availableYears: List<Int>,
+    dropdownExpanded: Boolean,
+    onDropdownExpandChange: (Boolean) -> Unit,
+    onSelectYearKey: (String) -> Unit,
+    isDark: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val gradientColors = if (isDark) {
+        listOf(Color(0xFF07192E), Color(0xFF01579B))
+    } else {
+        listOf(Color(0xFF0B2545), Color(0xFF0288D1))
+    }
+    val yearOptions = remember(availableYears) {
+        availableYears.sortedDescending().map { it.toString() }
+    }
+    val currentIdx = yearOptions.indexOf(selectedYearKey)
+    val canGoOlder = selectedYearKey != "ALL" && currentIdx >= 0 && currentIdx < yearOptions.lastIndex
+    val canGoNewer = selectedYearKey != "ALL" && currentIdx > 0
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 3.dp,
+        color = Color.Transparent
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.horizontalGradient(gradientColors))
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (canGoOlder) 0.18f else 0.08f))
+                    .clickable(enabled = canGoOlder) {
+                        AppHaptics.trigger(context)
+                        onSelectYearKey(yearOptions[currentIdx + 1])
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "Previous Year",
+                    tint = Color.White.copy(alpha = if (canGoOlder) 1f else 0.35f),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Box {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.16f))
+                        .clickable {
+                            AppHaptics.trigger(context)
+                            onDropdownExpandChange(true)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CalendarMonth,
+                        contentDescription = null,
+                        tint = Color(0xFFFFD54F),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (selectedYearKey == "ALL") "All Years" else "Year $selectedYearKey",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Icon(
+                        imageVector = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Select Year",
+                        tint = Color.White.copy(alpha = 0.9f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = dropdownExpanded,
+                    onDismissRequest = { onDropdownExpandChange(false) }
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "All Years",
+                                fontWeight = if (selectedYearKey == "ALL") FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        trailingIcon = if (selectedYearKey == "ALL") {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF0288D1),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else null,
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            onSelectYearKey("ALL")
+                        }
+                    )
+                    HorizontalDivider()
+                    yearOptions.forEach { yr ->
+                        val isSelected = yr == selectedYearKey
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Year $yr",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color(0xFF0288D1),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                AppHaptics.trigger(context)
+                                onSelectYearKey(yr)
+                            }
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (canGoNewer) 0.18f else 0.08f))
+                    .clickable(enabled = canGoNewer) {
+                        AppHaptics.trigger(context)
+                        onSelectYearKey(yearOptions[currentIdx - 1])
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Next Year",
+                    tint = Color.White.copy(alpha = if (canGoNewer) 1f else 0.35f),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Py4QuickSectionButton(
+    label: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    lightBg: Color,
+    lightBorder: Color,
+    lightFg: Color,
+    lightIcon: Color,
+    darkBg: Color,
+    darkBorder: Color,
+    darkFg: Color,
+    isDark: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val baseBg = if (isDark) darkBg else lightBg
+    val activeBg = if (isDark) darkBorder else lightIcon
+    val bg by animateColorAsState(
+        targetValue = if (isSelected) activeBg else baseBg,
+        animationSpec = tween(180),
+        label = "py4_quick_bg_$label"
+    )
+    val borderColor = if (isSelected) Color.Transparent else if (isDark) darkBorder.copy(alpha = 0.7f) else lightBorder
+    val fg = if (isSelected) Color.White else if (isDark) darkFg else lightFg
+    val iconTint = if (isSelected) Color.White else if (isDark) darkFg else lightIcon
+
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable {
+                AppHaptics.trigger(context)
+                onClick()
+            },
+        shape = RoundedCornerShape(12.dp),
+        color = bg,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(15.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = fg,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun Py4MonthAccordionCard(
+    group: MonthlyPdfGroup,
+    isExpanded: Boolean,
+    daysCount: Int,
+    totalPages: Int,
+    otCount: Int,
+    otAmount: Int,
+    foodAmount: Int,
+    isDark: Boolean,
+    cardBorderColor: Color,
+    onToggleExpand: () -> Unit,
+    onViewDaily: () -> Unit,
+    onShareDaily: () -> Unit,
+    onDownloadDaily: () -> Unit,
+    onViewOt: () -> Unit,
+    onShareOt: () -> Unit,
+    onDownloadOt: () -> Unit,
+    onViewFood: () -> Unit,
+    onShareFood: () -> Unit,
+    onDownloadFood: () -> Unit
+) {
+    val context = LocalContext.current
+    val (shortMonth, _) = remember(group.englishTitle) { parsePdfRailDate(group.englishTitle) }
+    val activeAccent = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+    val headerBg = if (isExpanded) {
+        if (isDark) Color(0xFF0C2D48) else Color(0xFFE0F2FE)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val badgeBg = if (isExpanded) {
+        if (isDark) Color(0xFF0369A1) else Color(0xFF0288D1)
+    } else {
+        if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFF1F5F9)
+    }
+    val badgeTextColor = if (isExpanded) {
+        Color.White
+    } else {
+        if (isDark) Color(0xFF93C5FD) else Color(0xFF1A355B)
+    }
+    val titleColor = if (isExpanded) {
+        if (isDark) Color(0xFFE0F2FE) else Color(0xFF0C4A6E)
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val summaryColor = if (isExpanded) {
+        if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val borderStroke = if (isExpanded) {
+        BorderStroke(1.5.dp, activeAccent)
+    } else {
+        BorderStroke(1.dp, cardBorderColor)
+    }
+    val dayLabel = if (isExpanded) {
+        if (daysCount == 1) "1 Day" else "$daysCount Days"
+    } else {
+        "${daysCount}d"
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(if (isExpanded) 16.dp else 14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = borderStroke,
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isExpanded) 2.dp else 0.5.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(headerBg)
+                    .clickable {
+                        AppHaptics.trigger(context)
+                        onToggleExpand()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(badgeBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = shortMonth,
+                        color = badgeTextColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = group.englishTitle,
+                        fontSize = if (isExpanded) 14.sp else 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$dayLabel • OT ₹${formatYearlyInr(otAmount)} • Food ₹${formatYearlyInr(foodAmount)}",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = summaryColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Icon(
+                    imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (isExpanded) "Collapse" else "Expand",
+                    tint = if (isExpanded) activeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val dailyColor = if (isDark) Color(0xFF60A5FA) else Color(0xFF1A355B)
+                    val otColor = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+                    val foodColor = if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
+                    val dividerColor = if (isDark) {
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+                    } else {
+                        Color(0xFFF1F5F9)
+                    }
+                    val pageWord = if (totalPages == 1) "Page" else "Pages"
+                    val dayWord = if (daysCount == 1) "Day" else "Days"
+
+                    Py4ReportRow(
+                        label = "Daily Report",
+                        meta = "$daysCount $dayWord • $totalPages $pageWord A4",
+                        accentColor = dailyColor,
+                        onView = onViewDaily,
+                        onShare = onShareDaily,
+                        onDownload = onDownloadDaily
+                    )
+                    HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 12.dp))
+                    Py4ReportRow(
+                        label = "OT Allowance",
+                        meta = "$otCount OT • ₹${formatYearlyInr(otAmount)}",
+                        accentColor = otColor,
+                        onView = onViewOt,
+                        onShare = onShareOt,
+                        onDownload = onDownloadOt
+                    )
+                    HorizontalDivider(color = dividerColor, modifier = Modifier.padding(horizontal = 12.dp))
+                    Py4ReportRow(
+                        label = "Food Allowance",
+                        meta = "$otCount OT • ₹${formatYearlyInr(foodAmount)}",
+                        accentColor = foodColor,
+                        onView = onViewFood,
+                        onShare = onShareFood,
+                        onDownload = onDownloadFood
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Py4ReportRow(
+    label: String,
+    meta: String,
+    accentColor: Color,
+    onView: () -> Unit,
+    onShare: () -> Unit,
+    onDownload: () -> Unit
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable {
+                AppHaptics.trigger(context)
+                onView()
+            }
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(accentColor)
+        )
+        Spacer(modifier = Modifier.width(9.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = meta,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(7.dp),
+            color = accentColor,
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .clickable {
+                    AppHaptics.trigger(context)
+                    onView()
+                }
+        ) {
+            Text(
+                text = "View PDF",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable {
+                    AppHaptics.trigger(context)
+                    onShare()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Share,
+                contentDescription = "Share $label",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .clickable {
+                    AppHaptics.trigger(context)
+                    onDownload()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Download,
+                contentDescription = "Download $label",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(17.dp)
+            )
         }
     }
 }
