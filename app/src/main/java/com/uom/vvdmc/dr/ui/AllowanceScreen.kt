@@ -197,15 +197,25 @@ fun AllowanceScreen(
             .distinctBy { it.monthKey }
             .sortedByDescending { it.sortKey }
     }
-    val monthOptions = remember(reportMonthOptions) {
-        mergeDynamicAndReportMonthChoices(reportMonthOptions.map { it.monthKey })
+    val fallbackMonthKey = remember {
+        LocalDate.now().format(DateTimeFormatter.ofPattern("MM-yyyy"))
     }
-    val defaultMonthKey = remember(reportMonthOptions) {
-        reportMonthOptions.firstOrNull()?.monthKey
-            ?: LocalDate.now().format(DateTimeFormatter.ofPattern("MM-yyyy"))
+    val monthOptions = remember(reportMonthOptions, fallbackMonthKey) {
+        buildDataOnlyMonthChoices(
+            dataMonthKeys = reportMonthOptions.map { it.monthKey },
+            fallbackMonthKey = fallbackMonthKey
+        )
+    }
+    val defaultMonthKey = remember(reportMonthOptions, fallbackMonthKey) {
+        reportMonthOptions.firstOrNull()?.monthKey ?: fallbackMonthKey
     }
 
     var selectedMonthKey by rememberSaveable { mutableStateOf(defaultMonthKey) }
+    LaunchedEffect(monthOptions) {
+        if (monthOptions.none { it.key == selectedMonthKey }) {
+            selectedMonthKey = defaultMonthKey
+        }
+    }
     val selectedMonthOption = remember(selectedMonthKey) { parseAllowanceMonthKey(selectedMonthKey) }
 
     val monthReports = remember(reports, selectedMonthOption.monthKey) {
@@ -604,6 +614,7 @@ fun AllowanceScreen(
             selectedMonthKey = selectedMonthKey,
             monthOptions = monthOptions,
             onSelectMonthKey = { selectedMonthKey = it },
+            restrictToMonthOptions = true,
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp)
         )
 

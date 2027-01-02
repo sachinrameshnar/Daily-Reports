@@ -1638,7 +1638,8 @@ internal fun MonthSwitcherCard(
     includeAllOption: Boolean = false,
     allOptionKey: String = "ALL",
     allOptionLabel: String = "All Months",
-    fallbackStepMonthKey: String = ""
+    fallbackStepMonthKey: String = "",
+    restrictToMonthOptions: Boolean = false
 ) {
     val context = LocalContext.current
     var expandedMonthMenu by remember { mutableStateOf(false) }
@@ -1656,6 +1657,24 @@ internal fun MonthSwitcherCard(
         allOptionLabel
     } else {
         monthOptions.find { it.key == selectedMonthKey }?.label ?: formatMonthDisplay(selectedMonthKey)
+    }
+
+    val orderedOptionKeys = remember(monthOptions) { monthOptions.map { it.key } }
+    val currentOptionIdx = orderedOptionKeys.indexOf(selectedMonthKey)
+    val isAllSelectedNow = includeAllOption && selectedMonthKey == allOptionKey
+    val canStepPrev = if (!restrictToMonthOptions) {
+        true
+    } else if (isAllSelectedNow) {
+        orderedOptionKeys.isNotEmpty()
+    } else {
+        currentOptionIdx > 0
+    }
+    val canStepNext = if (!restrictToMonthOptions) {
+        true
+    } else if (isAllSelectedNow) {
+        false
+    } else {
+        currentOptionIdx >= 0 && currentOptionIdx < orderedOptionKeys.lastIndex
     }
 
     Card(
@@ -1677,23 +1696,34 @@ internal fun MonthSwitcherCard(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .clickable {
+                    .clickable(enabled = canStepPrev) {
                         AppHaptics.trigger(context)
-                        val baseKey = if (includeAllOption && selectedMonthKey == allOptionKey) {
-                            fallbackStepMonthKey.ifBlank { SimpleDateFormat("MM-yyyy", Locale.US).format(Date()) }
+                        if (restrictToMonthOptions) {
+                            val targetKey = if (isAllSelectedNow) {
+                                orderedOptionKeys.lastOrNull()
+                            } else {
+                                orderedOptionKeys.getOrNull(currentOptionIdx - 1)
+                            }
+                            if (!targetKey.isNullOrBlank()) {
+                                onSelectMonthKey(targetKey)
+                            }
                         } else {
-                            selectedMonthKey
+                            val baseKey = if (isAllSelectedNow) {
+                                fallbackStepMonthKey.ifBlank { SimpleDateFormat("MM-yyyy", Locale.US).format(Date()) }
+                            } else {
+                                selectedMonthKey
+                            }
+                            onSelectMonthKey(getPreviousMonthKey(baseKey))
                         }
-                        onSelectMonthKey(getPreviousMonthKey(baseKey))
                     },
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.18f)
+                color = Color.White.copy(alpha = if (canStepPrev) 0.18f else 0.08f)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "Previous Month",
-                        tint = Color.White
+                        tint = Color.White.copy(alpha = if (canStepPrev) 1f else 0.35f)
                     )
                 }
             }
@@ -1740,7 +1770,7 @@ internal fun MonthSwitcherCard(
                     expanded = expandedMonthMenu,
                     onDismissRequest = { expandedMonthMenu = false }
                 ) {
-                    if (includeAllOption) {
+                    if (includeAllOption && (!restrictToMonthOptions || monthOptions.size > 1)) {
                         val isAllSelected = selectedMonthKey == allOptionKey
                         DropdownMenuItem(
                             text = {
@@ -1801,23 +1831,30 @@ internal fun MonthSwitcherCard(
                 modifier = Modifier
                     .size(34.dp)
                     .clip(CircleShape)
-                    .clickable {
+                    .clickable(enabled = canStepNext) {
                         AppHaptics.trigger(context)
-                        val baseKey = if (includeAllOption && selectedMonthKey == allOptionKey) {
-                            fallbackStepMonthKey.ifBlank { SimpleDateFormat("MM-yyyy", Locale.US).format(Date()) }
+                        if (restrictToMonthOptions) {
+                            val targetKey = orderedOptionKeys.getOrNull(currentOptionIdx + 1)
+                            if (!targetKey.isNullOrBlank()) {
+                                onSelectMonthKey(targetKey)
+                            }
                         } else {
-                            selectedMonthKey
+                            val baseKey = if (isAllSelectedNow) {
+                                fallbackStepMonthKey.ifBlank { SimpleDateFormat("MM-yyyy", Locale.US).format(Date()) }
+                            } else {
+                                selectedMonthKey
+                            }
+                            onSelectMonthKey(getNextMonthKey(baseKey))
                         }
-                        onSelectMonthKey(getNextMonthKey(baseKey))
                     },
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.18f)
+                color = Color.White.copy(alpha = if (canStepNext) 0.18f else 0.08f)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = "Next Month",
-                        tint = Color.White
+                        tint = Color.White.copy(alpha = if (canStepNext) 1f else 0.35f)
                     )
                 }
             }
@@ -3048,10 +3085,17 @@ private fun LeaveRecordSection(
         }
         keys
     }
-    val monthOptions = remember(extraMonthKeys) {
-        mergeDynamicAndReportMonthChoices(extraMonthKeys)
+    val monthOptions = remember(extraMonthKeys, currentMonthKey) {
+        buildDataOnlyMonthChoices(extraMonthKeys, fallbackMonthKey = currentMonthKey)
     }
-    var selectedMonthKey by rememberSaveable { mutableStateOf(currentMonthKey) }
+    var selectedMonthKey by rememberSaveable {
+        mutableStateOf(monthOptions.lastOrNull()?.key ?: currentMonthKey)
+    }
+    LaunchedEffect(monthOptions) {
+        if (selectedMonthKey != "ALL" && monthOptions.none { it.key == selectedMonthKey }) {
+            selectedMonthKey = monthOptions.lastOrNull()?.key ?: currentMonthKey
+        }
+    }
 
     var showAddLeaveDialog by remember { mutableStateOf(false) }
     var addLeaveTargetEmployee by remember { mutableStateOf<StaffMember?>(null) }
@@ -3226,7 +3270,8 @@ private fun LeaveRecordSection(
             includeAllOption = true,
             allOptionKey = "ALL",
             allOptionLabel = "All Months",
-            fallbackStepMonthKey = currentMonthKey
+            fallbackStepMonthKey = monthOptions.lastOrNull()?.key ?: currentMonthKey,
+            restrictToMonthOptions = true
         )
 
         // Summary Header + Add Leave Button
@@ -3745,6 +3790,27 @@ internal fun buildDynamicMonthChoices(): List<MonthChoice> {
         cal.add(Calendar.MONTH, 1)
     }
     return list
+}
+
+internal fun buildDataOnlyMonthChoices(
+    dataMonthKeys: Collection<String>,
+    fallbackMonthKey: String
+): List<MonthChoice> {
+    val valid = LinkedHashMap<String, MonthChoice>()
+    dataMonthKeys.forEach { key ->
+        if (key.matches(Regex("\\d{2}-\\d{4}")) && !valid.containsKey(key)) {
+            valid[key] = MonthChoice(key, formatMonthDisplay(key))
+        }
+    }
+    if (valid.isEmpty() && fallbackMonthKey.matches(Regex("\\d{2}-\\d{4}"))) {
+        valid[fallbackMonthKey] = MonthChoice(fallbackMonthKey, formatMonthDisplay(fallbackMonthKey))
+    }
+    return valid.values.sortedBy { choice ->
+        val parts = choice.key.split("-")
+        val m = parts.getOrNull(0)?.toIntOrNull() ?: 1
+        val y = parts.getOrNull(1)?.toIntOrNull() ?: 2026
+        (y * 100) + m
+    }
 }
 
 internal fun mergeDynamicAndReportMonthChoices(extraMonthKeys: Collection<String>): List<MonthChoice> {

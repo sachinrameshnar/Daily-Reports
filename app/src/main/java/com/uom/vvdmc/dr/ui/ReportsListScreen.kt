@@ -158,12 +158,18 @@ fun ReportsListScreen(
     val currentMonthKey = remember {
         LocalDate.now().format(DateTimeFormatter.ofPattern("MM-yyyy"))
     }
-    val monthOptions = remember(reportMonthKeys) {
-        mergeDynamicAndReportMonthChoices(reportMonthKeys)
+    val monthOptions = remember(reportMonthKeys, currentMonthKey) {
+        buildDataOnlyMonthChoices(reportMonthKeys, fallbackMonthKey = currentMonthKey)
     }
 
     var selectedMonthKey by rememberSaveable { mutableStateOf(focusMonthKey ?: latestReportMonthKey ?: currentMonthKey) }
     var showMissingDates by remember { mutableStateOf(true) }
+
+    LaunchedEffect(monthOptions, focusMonthKey) {
+        if (focusMonthKey.isNullOrBlank() && selectedMonthKey != "ALL" && monthOptions.none { it.key == selectedMonthKey }) {
+            selectedMonthKey = latestReportMonthKey ?: currentMonthKey
+        }
+    }
 
     LaunchedEffect(focusMonthKey) {
         if (!focusMonthKey.isNullOrBlank()) {
@@ -265,6 +271,7 @@ fun ReportsListScreen(
                 allOptionKey = "ALL",
                 allOptionLabel = "All Months",
                 fallbackStepMonthKey = latestReportMonthKey ?: currentMonthKey,
+                restrictToMonthOptions = true,
                 modifier = Modifier.padding(bottom = 10.dp)
             )
 
