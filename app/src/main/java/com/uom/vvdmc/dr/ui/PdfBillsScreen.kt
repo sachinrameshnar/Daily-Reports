@@ -1,8 +1,17 @@
 package com.uom.vvdmc.dr.ui
 
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -49,10 +58,15 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -69,6 +83,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -78,10 +93,15 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -109,10 +129,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.uom.vvdmc.dr.R
 import com.uom.vvdmc.dr.data.AllowanceRateStore
 import com.uom.vvdmc.dr.data.DateRateOverride
+import com.uom.vvdmc.dr.data.DriveFolderItem
+import com.uom.vvdmc.dr.data.DriveFoldersStore
 import com.uom.vvdmc.dr.data.EmployeeNameMapper
 import com.uom.vvdmc.dr.data.FirestoreSyncManager
 import com.uom.vvdmc.dr.data.PublicHolidayLeaveStore
@@ -121,6 +145,7 @@ import com.uom.vvdmc.dr.data.YearPeriodType
 import com.uom.vvdmc.dr.model.DailyReport
 import com.uom.vvdmc.dr.model.StaffMember
 import com.uom.vvdmc.dr.pdf.PdfGeneratorService
+import com.uom.vvdmc.dr.security.RoleAccessController
 import com.uom.vvdmc.dr.ui.theme.DailyReportsTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -132,10 +157,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private const val ALL_EMPLOYEES_OPTION = "All Employees"
-private const val PREFS_DRIVE_CONFIG = "pdf_bills_prefs"
-private const val KEY_STAFF_CHANGES_DRIVE_URL = "staff_changes_drive_url"
-private const val DEFAULT_STAFF_CHANGES_URL =
-    "https://drive.google.com/drive/folders/1EtA5_CenLxOEW_3LRyVEld95y2_2_3En?usp=drive_link"
+private const val GOOGLE_DRIVE_PACKAGE = "com.google.android.apps.docs"
 
 private enum class PdfBillSection(
     val title: String,
@@ -161,24 +183,33 @@ private fun pdfSectionAccent(section: PdfBillSection, isDark: Boolean): Color = 
     PdfBillSection.STAFF_CHANGES -> if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
 }
 
-
-
-private fun getStaffChangesFolderUrl(context: Context): String {
-    val prefs = context.getSharedPreferences(PREFS_DRIVE_CONFIG, Context.MODE_PRIVATE)
-    return prefs.getString(KEY_STAFF_CHANGES_DRIVE_URL, DEFAULT_STAFF_CHANGES_URL) ?: DEFAULT_STAFF_CHANGES_URL
-}
-
 private fun openGoogleDriveFolder(context: Context, url: String) {
     AppHaptics.trigger(context)
     val cleanUrl = url.trim()
-    if (cleanUrl.isBlank()) return
+    if (!DriveFoldersStore.isValidHttpsUrl(cleanUrl)) {
+        Toast.makeText(context, "वैध https:// Drive लिंक नाही.", Toast.LENGTH_SHORT).show()
+        return
+    }
 
     val uri = Uri.parse(cleanUrl)
+    val driveAppIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+        setPackage(GOOGLE_DRIVE_PACKAGE)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    try {
+        context.startActivity(driveAppIntent)
+        return
+    } catch (_: ActivityNotFoundException) {
+        // Drive app not installed; fall back to browser
+    } catch (_: Exception) {
+        // Fall back to browser
+    }
+
     val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
         addCategory(Intent.CATEGORY_BROWSABLE)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-
     try {
         context.startActivity(browserIntent)
     } catch (_: Exception) {
@@ -188,8 +219,41 @@ private fun openGoogleDriveFolder(context: Context, url: String) {
             }
             context.startActivity(fallbackIntent)
         } catch (_: Exception) {
-            Toast.makeText(context, "ब्राऊझर उघडता आले नाही.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Google Drive किंवा ब्राऊझर उघडता आले नाही.", Toast.LENGTH_SHORT).show()
         }
+    }
+}
+
+private fun copyDriveLinkToClipboard(context: Context, url: String) {
+    AppHaptics.trigger(context)
+    val cleanUrl = url.trim()
+    if (cleanUrl.isBlank()) return
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    if (clipboard != null) {
+        clipboard.setPrimaryClip(ClipData.newPlainText("Google Drive Link", cleanUrl))
+        Toast.makeText(context, "Drive लिंक कॉपी झाली!", Toast.LENGTH_SHORT).show()
+    } else {
+        Toast.makeText(context, "लिंक कॉपी करता आली नाही.", Toast.LENGTH_SHORT).show()
+    }
+}
+
+private fun shareDriveFolderLink(context: Context, folder: DriveFolderItem, displayYear: String) {
+    AppHaptics.trigger(context)
+    val yearSuffix = if (folder.year == DriveFoldersStore.YEAR_ALL) {
+        if (displayYear.matches(Regex("\\d{4}"))) " ($displayYear)" else ""
+    } else {
+        " (${folder.year})"
+    }
+    val shareTitle = "${folder.title}$yearSuffix"
+    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, shareTitle)
+        putExtra(Intent.EXTRA_TEXT, "$shareTitle\nGoogle Drive Link:\n${folder.url}")
+    }
+    try {
+        context.startActivity(Intent.createChooser(shareIntent, "Share Drive Link"))
+    } catch (_: Exception) {
+        Toast.makeText(context, "लिंक शेअर करता आली नाही.", Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -255,8 +319,18 @@ fun PdfBillsScreen(
     val photosSyncVersion by FirestoreSyncManager.photosSyncVersion.collectAsState()
     val holidayLeaveSyncVersion by FirestoreSyncManager.holidayLeaveSyncVersion.collectAsState()
     val allowancePaidSyncVersion by FirestoreSyncManager.allowancePaidSyncVersion.collectAsState()
+    val settingsSyncVersion by FirestoreSyncManager.settingsSyncVersion.collectAsState()
     var yearlyStatusFilter by rememberSaveable { mutableStateOf("ALL") }
-    val staffChangesFolderUrl = remember(context) { getStaffChangesFolderUrl(context) }
+    var localDriveVersion by remember { mutableStateOf(0) }
+    val canEditDrive = remember(lockedEmployeeName) {
+        lockedEmployeeName == null && RoleAccessController.isAdminSession(context)
+    }
+    val allDriveFolders = remember(context, settingsSyncVersion, localDriveVersion) {
+        DriveFoldersStore.getFolders(context)
+    }
+    var showAddEditDriveDialog by remember { mutableStateOf(false) }
+    var editingDriveFolder by remember { mutableStateOf<DriveFolderItem?>(null) }
+    var previewingDriveFolder by remember { mutableStateOf<DriveFolderItem?>(null) }
     val activeStaffList = remember(reports, staffSyncVersion) { staffRepository.getStaffList() }
     val allStaffMembers = remember(reports, staffSyncVersion) { staffRepository.getStaffMembers() }
     var empPhotosById by remember { mutableStateOf<Map<String, ImageBitmap?>>(emptyMap()) }
@@ -817,6 +891,7 @@ fun PdfBillsScreen(
                         val hasItemsForSection = when (section) {
                             PdfBillSection.YEARLY_ALLOWANCE -> reports.isNotEmpty() && yearlyReportYears.isNotEmpty()
                             PdfBillSection.HOLIDAY_SPECIAL_LEAVE -> targetHolidayStaffMembers.isNotEmpty() && holidayYearsForDisplay.isNotEmpty()
+                            PdfBillSection.STAFF_CHANGES -> true
                             else -> filteredMonthlyGroups.isNotEmpty()
                         }
 
@@ -1122,32 +1197,145 @@ fun PdfBillsScreen(
                             }
                         }
                     } else if (section == PdfBillSection.STAFF_CHANGES) {
-                        val currentStaffChangesYear = selectedHolidayYearKey.ifBlank { "2026" }
-                        item(key = "staff_changes_card_${currentStaffChangesYear}") {
-                            MonthlyPdfBillCard(
-                                monthTitle = "Staff Changes $currentStaffChangesYear",
-                                summaryBadge = "Google Drive",
-                                cardTitle = "Staff Changes PDF $currentStaffChangesYear",
-                                cardSubtitle = "वर्ष $currentStaffChangesYear साठी कर्मचारी बदल दस्तऐवज",
-                                leadingTint = if (isDark) Color(0xFF60A5FA) else Color(0xFF1D4ED8),
-                                railTopColor = if (isDark) Color(0xFF172554) else Color(0xFF1E3A8A),
-                                railBottomColor = if (isDark) Color(0xFF1D4ED8) else Color(0xFF2563EB),
-                                railLabel = "DRIVE",
-                                onViewPdf = {
-                                    openGoogleDriveFolder(context, staffChangesFolderUrl)
-                                },
-                                onSharePdf = {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "Staff Changes PDF $currentStaffChangesYear")
-                                        putExtra(Intent.EXTRA_TEXT, "Staff Changes PDF $currentStaffChangesYear\nGoogle Drive Link:\n$staffChangesFolderUrl")
+                        val visibleDriveFolders = DriveFoldersStore.filterForYear(allDriveFolders, selectedYearKey)
+                        val effectiveDriveYear = if (selectedYearKey == DriveFoldersStore.YEAR_ALL) {
+                            latestReportYearKey
+                        } else {
+                            selectedYearKey
+                        }
+                        val tealAccent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
+
+                        item(key = "drive_section_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = if (selectedYearKey == DriveFoldersStore.YEAR_ALL) {
+                                        "Drive Folders (${visibleDriveFolders.size})"
+                                    } else {
+                                        "Drive Folders • $selectedYearKey (${visibleDriveFolders.size})"
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (canEditDrive) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = tealAccent,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                AppHaptics.trigger(context)
+                                                editingDriveFolder = null
+                                                showAddEditDriveDialog = true
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "Add Drive Folder",
+                                                tint = if (isDark) Color(0xFF042F2E) else Color.White,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                text = "Add",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isDark) Color(0xFF042F2E) else Color.White,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "Share Staff Changes PDF Link"))
-                                },
-                                onDownloadPdf = {
-                                    openGoogleDriveFolder(context, staffChangesFolderUrl)
                                 }
-                            )
+                            }
+                        }
+
+                        if (visibleDriveFolders.isEmpty()) {
+                            item(key = "drive_empty_$selectedYearKey") {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (isDark) Color(0xFF0F2D2B) else Color(0xFFE6FAF7)
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 20.dp, vertical = 26.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.FolderShared,
+                                            contentDescription = null,
+                                            tint = tealAccent,
+                                            modifier = Modifier.size(38.dp)
+                                        )
+                                        Text(
+                                            text = "$activeYearDisplay साठी Drive फोल्डर उपलब्ध नाही",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            textAlign = TextAlign.Center
+                                        )
+                                        if (canEditDrive) {
+                                            Button(
+                                                onClick = {
+                                                    AppHaptics.trigger(context)
+                                                    editingDriveFolder = null
+                                                    showAddEditDriveDialog = true
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = tealAccent,
+                                                    contentColor = if (isDark) Color(0xFF042F2E) else Color.White
+                                                )
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text("Add Drive Folder", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            items(
+                                items = visibleDriveFolders,
+                                key = { "drive_card_${it.id}" }
+                            ) { folder ->
+                                DriveFolderBannerCard(
+                                    folder = folder,
+                                    isDark = isDark,
+                                    cardBorderColor = cardBorderColor,
+                                    canEdit = canEditDrive,
+                                    onOpenDrive = { openGoogleDriveFolder(context, folder.url) },
+                                    onPreviewInApp = {
+                                        AppHaptics.trigger(context)
+                                        previewingDriveFolder = folder
+                                    },
+                                    onCopyLink = { copyDriveLinkToClipboard(context, folder.url) },
+                                    onShareLink = { shareDriveFolderLink(context, folder, effectiveDriveYear) },
+                                    onEdit = {
+                                        AppHaptics.trigger(context)
+                                        editingDriveFolder = folder
+                                        showAddEditDriveDialog = true
+                                    }
+                                )
+                            }
                         }
                     } else {
                         items(filteredMonthlyGroups, key = { "${section.name}_${it.sortKey}" }) { group ->
@@ -1288,6 +1476,658 @@ fun PdfBillsScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (canEditDrive && showAddEditDriveDialog) {
+        val dialogYearOptions = remember(availableYears, currentYearInt) {
+            (availableYears + currentYearInt + (currentYearInt + 1))
+                .distinct()
+                .sortedDescending()
+                .map { it.toString() }
+        }
+        val initialYear = editingDriveFolder?.year ?: if (selectedYearKey.matches(Regex("\\d{4}"))) {
+            selectedYearKey
+        } else {
+            DriveFoldersStore.YEAR_ALL
+        }
+        DriveFolderEditDialog(
+            existingFolder = editingDriveFolder,
+            defaultYear = initialYear,
+            yearOptions = dialogYearOptions,
+            isDark = isDark,
+            onDismiss = {
+                showAddEditDriveDialog = false
+                editingDriveFolder = null
+            },
+            onSave = { title, year, url ->
+                val savedJson = DriveFoldersStore.upsertFolder(
+                    context = context,
+                    id = editingDriveFolder?.id,
+                    title = title,
+                    year = year,
+                    url = url
+                )
+                localDriveVersion++
+                showAddEditDriveDialog = false
+                editingDriveFolder = null
+                FirestoreSyncManager.runWithSaveToast(context, "Drive Folder Saved") { onCloudResult ->
+                    FirestoreSyncManager.pushDriveFolders(savedJson, onCloudResult)
+                }
+            },
+            onDelete = { folderId ->
+                val updatedJson = DriveFoldersStore.deleteFolder(context, folderId)
+                localDriveVersion++
+                showAddEditDriveDialog = false
+                editingDriveFolder = null
+                FirestoreSyncManager.runWithSaveToast(context, "Drive Folder Deleted") { onCloudResult ->
+                    FirestoreSyncManager.pushDriveFolders(updatedJson, onCloudResult)
+                }
+            }
+        )
+    }
+
+    previewingDriveFolder?.let { folder ->
+        DriveWebViewPreviewDialog(
+            folder = folder,
+            isDark = isDark,
+            onOpenExternal = { openGoogleDriveFolder(context, folder.url) },
+            onDismiss = { previewingDriveFolder = null }
+        )
+    }
+}
+
+@Composable
+private fun DriveFolderBannerCard(
+    folder: DriveFolderItem,
+    isDark: Boolean,
+    cardBorderColor: Color,
+    canEdit: Boolean,
+    onOpenDrive: () -> Unit,
+    onPreviewInApp: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShareLink: () -> Unit,
+    onEdit: () -> Unit
+) {
+    val context = LocalContext.current
+    val isAllYears = folder.year == DriveFoldersStore.YEAR_ALL
+    val yearBadgeText = if (isAllYears) "ALL" else folder.year
+    val railColors = if (isAllYears) {
+        if (isDark) listOf(Color(0xFF0A3A36), Color(0xFF0F766E)) else listOf(Color(0xFF115E59), Color(0xFF0F766E))
+    } else {
+        if (isDark) listOf(Color(0xFF082F49), Color(0xFF0369A1)) else listOf(Color(0xFF0C4A6E), Color(0xFF0284C7))
+    }
+    val accent = if (isAllYears) {
+        if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
+    } else {
+        if (isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    }
+    val openBtnTextColor = if (isDark) Color(0xFF042F2E) else Color.White
+    val iconTileBg = accent.copy(alpha = if (isDark) 0.18f else 0.11f)
+
+    // DF2 — Left Banner Card (Matches All Records, E8, D1 & PB1)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable {
+                AppHaptics.trigger(context)
+                onOpenDrive()
+            },
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 1.dp else 2.dp),
+        border = BorderStroke(1.dp, cardBorderColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            // Left Full-Height Drive Year Banner Rail
+            Column(
+                modifier = Modifier
+                    .width(70.dp)
+                    .fillMaxHeight()
+                    .background(Brush.verticalGradient(railColors)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderShared,
+                        contentDescription = folder.title,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = yearBadgeText,
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.24f))
+                        .padding(vertical = 3.5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "DRIVE",
+                        color = Color.White,
+                        fontSize = 8.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            // Right Content + Action Bar
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = folder.title,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (canEdit) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFF1F5F9)
+                                )
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    onEdit()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Edit ${folder.title}",
+                                tint = accent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = accent,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onOpenDrive()
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 7.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = null,
+                                tint = openBtnTextColor,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Open Drive",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = openBtnTextColor,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(iconTileBg)
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onPreviewInApp()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Visibility,
+                            contentDescription = "Preview in App",
+                            tint = accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(iconTileBg)
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onCopyLink()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentCopy,
+                            contentDescription = "Copy Link",
+                            tint = accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(iconTileBg)
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                onShareLink()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share Link",
+                            tint = accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DriveFolderEditDialog(
+    existingFolder: DriveFolderItem?,
+    defaultYear: String,
+    yearOptions: List<String>,
+    isDark: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (title: String, year: String, url: String) -> Unit,
+    onDelete: (folderId: String) -> Unit
+) {
+    val context = LocalContext.current
+    val isEditing = existingFolder != null
+    var title by remember(existingFolder) { mutableStateOf(existingFolder?.title.orEmpty()) }
+    var selectedYear by remember(existingFolder, defaultYear) { mutableStateOf(defaultYear) }
+    var url by remember(existingFolder) { mutableStateOf(existingFolder?.url.orEmpty()) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    val tealAccent = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E)
+
+    if (showDeleteConfirm && existingFolder != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete Drive Folder?", fontWeight = FontWeight.Bold) },
+            text = { Text("\"${existingFolder.title}\" हे फोल्डर यादीतून काढून टाकायचे का?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        AppHaptics.trigger(context)
+                        showDeleteConfirm = false
+                        onDelete(existingFolder.id)
+                    }
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+        return
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (isEditing) "Edit Drive Folder" else "Add Drive Folder",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (isEditing && existingFolder != null) {
+                    IconButton(
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            showDeleteConfirm = true
+                        },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete Folder",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = {
+                        title = it
+                        errorMsg = null
+                    },
+                    label = { Text("Folder Name") },
+                    placeholder = { Text("e.g. Staff Changes PDF") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Year",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val chipYears = listOf(DriveFoldersStore.YEAR_ALL) + yearOptions
+                        items(chipYears, key = { "drive_yr_chip_$it" }) { yr ->
+                            val isSelected = selectedYear == yr
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = if (isSelected) tealAccent else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        AppHaptics.trigger(context)
+                                        selectedYear = yr
+                                    }
+                            ) {
+                                Text(
+                                    text = if (yr == DriveFoldersStore.YEAR_ALL) "All Years" else yr,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isSelected) {
+                                        if (isDark) Color(0xFF042F2E) else Color.White
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        errorMsg = null
+                    },
+                    label = { Text("Google Drive Link") },
+                    placeholder = { Text("https://drive.google.com/...") },
+                    maxLines = 3,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                errorMsg?.let { msg ->
+                    Text(
+                        text = msg,
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanTitle = title.trim()
+                    val cleanUrl = url.trim()
+                    when {
+                        cleanTitle.isBlank() -> errorMsg = "कृपया फोल्डरचे नाव लिहा."
+                        !DriveFoldersStore.isValidHttpsUrl(cleanUrl) -> errorMsg = "कृपया वैध https:// Google Drive लिंक द्या."
+                        else -> {
+                            AppHaptics.trigger(context)
+                            onSave(cleanTitle, selectedYear, cleanUrl)
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tealAccent,
+                    contentColor = if (isDark) Color(0xFF042F2E) else Color.White
+                )
+            ) {
+                Text("Save", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun DriveWebViewPreviewDialog(
+    folder: DriveFolderItem,
+    isDark: Boolean,
+    onOpenExternal: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val tealHeader = if (isDark) Color(0xFF0F2D2B) else Color(0xFF0F766E)
+    var loadProgress by remember { mutableStateOf(0) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+
+    val allowedHosts = remember {
+        setOf(
+            "drive.google.com",
+            "docs.google.com",
+            "accounts.google.com",
+            "ssl.gstatic.com",
+            "lh3.googleusercontent.com"
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BackHandler {
+            val wv = webViewRef
+            if (wv != null && wv.canGoBack()) {
+                wv.goBack()
+            } else {
+                onDismiss()
+            }
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.95f)
+                .fillMaxHeight(0.86f),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tealHeader)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FolderShared,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = folder.title,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            onOpenExternal()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = "Open in Google Drive App",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            AppHaptics.trigger(context)
+                            onDismiss()
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                if (loadProgress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { loadProgress / 100f },
+                        color = if (isDark) Color(0xFF2DD4BF) else Color(0xFF0F766E),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (!DriveFoldersStore.isValidHttpsUrl(folder.url)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "वैध https:// Google Drive लिंक नाही.",
+                            color = MaterialTheme.colorScheme.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    AndroidView(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                settings.javaScriptCanOpenWindowsAutomatically = false
+                                settings.setSupportMultipleWindows(false)
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        loadProgress = newProgress
+                                    }
+                                }
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean {
+                                        val reqUri = request?.url ?: return true
+                                        val scheme = reqUri.scheme?.lowercase(Locale.ENGLISH)
+                                        if (scheme != "https") return true
+                                        val host = reqUri.host?.lowercase(Locale.ENGLISH).orEmpty()
+                                        val isAllowed = allowedHosts.any { host == it || host.endsWith(".$it") }
+                                        if (isAllowed) return false
+                                        openGoogleDriveFolder(ctx, reqUri.toString())
+                                        return true
+                                    }
+                                }
+                                loadUrl(folder.url)
+                                webViewRef = this
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            try {
+                webViewRef?.stopLoading()
+                webViewRef?.destroy()
+            } catch (_: Exception) {
+                // Ignore WebView cleanup errors
+            }
+            webViewRef = null
         }
     }
 }

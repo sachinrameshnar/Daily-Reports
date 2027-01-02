@@ -50,6 +50,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
@@ -936,42 +937,57 @@ private fun EmployeeAllowanceBreakdownContent(
                 modifier = Modifier.padding(top = 2.dp)
             )
 
-            monthlyItems.forEach { item ->
-                val isPaid = paidStatusMap[item.key] == true
-                val paidDate = paidDateMap[item.key]
-                val isFoodCard = item.key.startsWith("emp_month_food_")
-                AllowanceBreakdownCard(
-                    title = item.title,
-                    subtitle = item.subtitle,
-                    bottomLeftText = item.bottomLeftText,
-                    amount = item.amount,
-                    isPaid = isPaid,
-                    paidDate = paidDate,
-                    isReadOnly = isReadOnly,
-                    isFood = isFoodCard,
-                    onTogglePaid = { onTogglePaid(item) },
-                    onCardClick = {
-                        if (monthReports.isNotEmpty()) {
-                            if (isFoodCard) {
-                                PdfGeneratorService.generateAndOpenFoodAllowancePdf(
-                                    context,
-                                    monthReports,
-                                    foodRate,
-                                    employeeName
-                                )
-                            } else {
-                                PdfGeneratorService.generateAndOpenOtAllowancePdf(
-                                    context,
-                                    monthReports,
-                                    otRate,
-                                    employeeName
-                                )
-                            }
-                        } else {
-                            Toast.makeText(context, "No reports available for the selected month", Toast.LENGTH_SHORT).show()
-                        }
+            // MB8 — Soft Pastel 2-Column Tiles (Side by Side)
+            monthlyItems.chunked(2).forEach { rowItems ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        val isPaid = paidStatusMap[item.key] == true
+                        val paidDate = paidDateMap[item.key]
+                        val isFoodCard = item.key.startsWith("emp_month_food_")
+                        AllowanceBreakdownTile(
+                            title = item.title,
+                            metaLine = formatCompactTileMeta(item.subtitle, item.bottomLeftText),
+                            amount = item.amount,
+                            isPaid = isPaid,
+                            paidDate = paidDate,
+                            isReadOnly = isReadOnly,
+                            isFood = isFoodCard,
+                            onTogglePaid = { onTogglePaid(item) },
+                            onCardClick = {
+                                if (monthReports.isNotEmpty()) {
+                                    if (isFoodCard) {
+                                        PdfGeneratorService.generateAndOpenFoodAllowancePdf(
+                                            context,
+                                            monthReports,
+                                            foodRate,
+                                            employeeName
+                                        )
+                                    } else {
+                                        PdfGeneratorService.generateAndOpenOtAllowancePdf(
+                                            context,
+                                            monthReports,
+                                            otRate,
+                                            employeeName
+                                        )
+                                    }
+                                } else {
+                                    Toast.makeText(context, "No reports available for the selected month", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                        )
                     }
-                )
+                    repeat(2 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
 
         } else {
@@ -983,72 +999,78 @@ private fun EmployeeAllowanceBreakdownContent(
                 modifier = Modifier.padding(top = 2.dp)
             )
 
-            val monthsWord = if (yearlyStats.monthsCount == 1) "Month" else "Months"
             val isAllOtPaid = yearlyStats.otPaidMonths == yearlyStats.monthsCount && yearlyStats.monthsCount > 0
             val isAllFoodPaid = yearlyStats.foodPaidMonths == yearlyStats.monthsCount && yearlyStats.monthsCount > 0
-
-            val yearlyOtSubtitle = if (yearlyStats.appliedOtRates.size > 1 ||
-                (yearlyStats.appliedOtRates.size == 1 && yearlyStats.appliedOtRates.first() != otRate.roundToInt())
-            ) {
-                "${yearlyStats.monthsCount} $monthsWord • Rates: ${yearlyStats.appliedOtRates.joinToString(", ") { "₹$it" }}"
+            val otProgress = if (yearlyStats.monthsCount > 0) {
+                (yearlyStats.otPaidMonths.toFloat() / yearlyStats.monthsCount.toFloat()).coerceIn(0f, 1f)
             } else {
-                "${yearlyStats.monthsCount} $monthsWord • Rate: ₹${otRate.toInt()} / OT"
+                0f
             }
-            val yearlyFoodSubtitle = if (yearlyStats.appliedFoodRates.size > 1 ||
-                (yearlyStats.appliedFoodRates.size == 1 && yearlyStats.appliedFoodRates.first() != foodRate.roundToInt())
-            ) {
-                "${yearlyStats.monthsCount} $monthsWord • Rates: ${yearlyStats.appliedFoodRates.joinToString(", ") { "₹$it" }}"
+            val foodProgress = if (yearlyStats.monthsCount > 0) {
+                (yearlyStats.foodPaidMonths.toFloat() / yearlyStats.monthsCount.toFloat()).coerceIn(0f, 1f)
             } else {
-                "${yearlyStats.monthsCount} $monthsWord • Rate: ₹${foodRate.toInt()} / Food"
+                0f
             }
 
-            AllowanceBreakdownCard(
-                title = "OT ALLOWANCE ($selectedYear)",
-                subtitle = yearlyOtSubtitle,
-                bottomLeftText = "OT Duties: ${yearlyStats.totalOtCount} duties",
-                amount = yearlyStats.totalOtAmount,
-                isPaid = isAllOtPaid,
-                paidDate = null,
-                isReadOnly = true,
-                isFood = false,
-                statusTextOverride = "${yearlyStats.otPaidMonths}/${yearlyStats.monthsCount} PAID",
-                onTogglePaid = {},
-                onCardClick = {
-                    AppHaptics.trigger(context)
-                    PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
-                        context = context,
-                        reports = yearReports,
-                        year = selectedYear,
-                        otRate = otRate,
-                        foodRate = foodRate,
-                        employeeNameFilter = if (isReadOnly) employeeName else null
-                    )
-                }
-            )
+            // MB8 — Matching Soft Pastel 2-Column Tiles for Yearly Breakdown
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AllowanceBreakdownTile(
+                    title = "OT ($selectedYear)",
+                    metaLine = "${yearlyStats.monthsCount} Mo • ${yearlyStats.totalOtCount} Duties",
+                    amount = yearlyStats.totalOtAmount,
+                    isPaid = isAllOtPaid,
+                    paidDate = null,
+                    isReadOnly = true,
+                    isFood = false,
+                    statusTextOverride = "${yearlyStats.otPaidMonths}/${yearlyStats.monthsCount} PAID",
+                    progressFraction = otProgress,
+                    onTogglePaid = {},
+                    onCardClick = {
+                        PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                            context = context,
+                            reports = yearReports,
+                            year = selectedYear,
+                            otRate = otRate,
+                            foodRate = foodRate,
+                            employeeNameFilter = if (isReadOnly) employeeName else null
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
 
-            AllowanceBreakdownCard(
-                title = "FOOD ALLOWANCE ($selectedYear)",
-                subtitle = yearlyFoodSubtitle,
-                bottomLeftText = "OT Duties: ${yearlyStats.totalOtCount} duties",
-                amount = yearlyStats.totalFoodAmount,
-                isPaid = isAllFoodPaid,
-                paidDate = null,
-                isReadOnly = true,
-                isFood = true,
-                statusTextOverride = "${yearlyStats.foodPaidMonths}/${yearlyStats.monthsCount} PAID",
-                onTogglePaid = {},
-                onCardClick = {
-                    AppHaptics.trigger(context)
-                    PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
-                        context = context,
-                        reports = yearReports,
-                        year = selectedYear,
-                        otRate = otRate,
-                        foodRate = foodRate,
-                        employeeNameFilter = if (isReadOnly) employeeName else null
-                    )
-                }
-            )
+                AllowanceBreakdownTile(
+                    title = "FOOD ($selectedYear)",
+                    metaLine = "${yearlyStats.monthsCount} Mo • ${yearlyStats.totalOtCount} Duties",
+                    amount = yearlyStats.totalFoodAmount,
+                    isPaid = isAllFoodPaid,
+                    paidDate = null,
+                    isReadOnly = true,
+                    isFood = true,
+                    statusTextOverride = "${yearlyStats.foodPaidMonths}/${yearlyStats.monthsCount} PAID",
+                    progressFraction = foodProgress,
+                    onTogglePaid = {},
+                    onCardClick = {
+                        PdfGeneratorService.generateAndOpenYearlyPaidUnpaidPdf(
+                            context = context,
+                            reports = yearReports,
+                            year = selectedYear,
+                            otRate = otRate,
+                            foodRate = foodRate,
+                            employeeNameFilter = if (isReadOnly) employeeName else null
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
+            }
         }
     }
 
@@ -1869,111 +1891,125 @@ private fun AllowanceHeroSummaryCard(
     }
 }
 
+private fun formatCompactTileMeta(subtitle: String, bottomLeftText: String): String {
+    val dutyCount = Regex("""(\d+)""").find(bottomLeftText)?.groupValues?.getOrNull(1) ?: "0"
+    val multiRatesIdx = subtitle.indexOf("Rates:")
+    if (multiRatesIdx >= 0) {
+        val ratesText = subtitle.substring(multiRatesIdx + "Rates:".length).trim()
+        return "$dutyCount OT • $ratesText"
+    }
+    val singleRateIdx = subtitle.indexOf("Rate:")
+    if (singleRateIdx >= 0) {
+        val rateText = subtitle.substring(singleRateIdx + "Rate:".length)
+            .substringBefore("/")
+            .trim()
+        if (rateText.isNotBlank()) {
+            return "$dutyCount OT × $rateText"
+        }
+    }
+    return bottomLeftText
+}
+
 @Composable
-private fun AllowanceBreakdownCard(
+private fun AllowanceBreakdownTile(
     title: String,
-    subtitle: String,
-    bottomLeftText: String,
+    metaLine: String,
     amount: Int,
     isPaid: Boolean,
     paidDate: String?,
     isReadOnly: Boolean,
+    isFood: Boolean,
     onTogglePaid: () -> Unit,
-    onCardClick: () -> Unit = {},
+    onCardClick: () -> Unit,
+    modifier: Modifier = Modifier,
     statusTextOverride: String? = null,
-    isFood: Boolean = false
+    progressFraction: Float? = null
 ) {
     val context = LocalContext.current
     val isDark = isAppDarkTheme()
-    val accentBlue = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
+
+    val tileBg = if (isFood) {
+        if (isDark) Color(0xFF331E12) else Color(0xFFFFF3E8)
+    } else {
+        if (isDark) Color(0xFF102A43) else Color(0xFFE8F4FF)
+    }
     val typeAccent = if (isFood) {
         if (isDark) Color(0xFFFB923C) else Color(0xFFEA580C)
     } else {
-        accentBlue
+        if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1)
     }
-    val typeIconBg = if (isFood) {
-        if (isDark) Color(0xFF3E2414) else Color(0xFFFFF7ED)
+    val circleSurface = if (isDark) {
+        if (isFood) Color(0xFF472A18) else Color(0xFF193B5C)
     } else {
-        if (isDark) Color(0xFF0E344D) else Color(0xFFE0F2FE)
+        Color.White
     }
-    val pdfChipBg = if (isDark) Color(0xFF14314A) else Color(0xFFEFF6FF)
-    val dividerColor = if (isDark) {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f)
+    val subtitleColor = if (isDark) {
+        MaterialTheme.colorScheme.onSurfaceVariant
     } else {
-        Color(0xFFF1F5F9)
+        Color(0xFF475569)
     }
-    val labelMuted = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF64748B)
-    val cardBorderColor = if (isDark) {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-    } else {
-        Color(0xFFE7ECF3)
-    }
-    val targetBadgeBg = if (isPaid) {
-        if (isDark) Color(0xFF1B3B26) else Color(0xFFEBF7EE)
-    } else {
-        if (isDark) Color(0xFF3E2714) else Color(0xFFFFF0DD)
-    }
-    val targetBadgeText = if (isPaid) {
-        if (isDark) Color(0xFF81C784) else Color(0xFF237A32)
-    } else {
-        if (isDark) Color(0xFFFFB74D) else Color(0xFFD96408)
-    }
-    val badgeBg by animateColorAsState(
-        targetValue = targetBadgeBg,
-        animationSpec = tween(durationMillis = 240),
-        label = "allowance_badge_bg"
-    )
-    val badgeText by animateColorAsState(
-        targetValue = targetBadgeText,
-        animationSpec = tween(durationMillis = 240),
-        label = "allowance_badge_text"
-    )
-    val tabularStyle = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
-    val defaultStatusLabel = when {
-        isPaid -> "PAID"
-        isReadOnly -> "UNPAID"
-        else -> "MARK PAID"
-    }
+    val amountColor = if (isDark) Color.White else Color(0xFF0F172A)
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+    val paidGreen = Color(0xFF16A34A)
+    val targetBtnBg = when {
+        isPaid -> paidGreen
+        statusTextOverride != null -> circleSurface
+        isReadOnly -> circleSurface.copy(alpha = 0.85f)
+        else -> circleSurface
+    }
+    val targetBtnFg = when {
+        isPaid -> Color.White
+        statusTextOverride != null -> typeAccent
+        isReadOnly -> subtitleColor
+        else -> typeAccent
+    }
+    val btnBg by animateColorAsState(
+        targetValue = targetBtnBg,
+        animationSpec = tween(durationMillis = 220),
+        label = "mb8_btn_bg"
+    )
+    val btnFg by animateColorAsState(
+        targetValue = targetBtnFg,
+        animationSpec = tween(durationMillis = 220),
+        label = "mb8_btn_fg"
+    )
+    val buttonLabel = when {
+        statusTextOverride != null -> statusTextOverride
+        isPaid && !paidDate.isNullOrBlank() -> "PAID • $paidDate"
+        isPaid -> "PAID"
+        isReadOnly -> "Unpaid"
+        else -> "Mark Paid"
+    }
+    val tabularStyle = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
+
+    // MB8 — Borderless Rounded Soft Pastel Tile
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
             .clickable {
                 AppHaptics.trigger(context)
                 onCardClick()
             },
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, cardBorderColor)
+        shape = RoundedCornerShape(22.dp),
+        color = tileBg
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
+                .fillMaxSize()
+                .padding(horizontal = 13.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .width(5.dp)
-                    .fillMaxHeight()
-                    .background(typeAccent)
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(typeIconBg),
+                            .clip(CircleShape)
+                            .background(circleSurface),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -1983,153 +2019,127 @@ private fun AllowanceBreakdownCard(
                             modifier = Modifier.size(19.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(
+
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp)
-                    ) {
-                        Text(
-                            text = title,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = subtitle,
-                            fontSize = 11.sp,
-                            color = labelMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = bottomLeftText,
-                            fontSize = 11.sp,
-                            color = labelMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Text(
-                        text = "₹${formatInr(amount)}",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = tabularStyle,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-
-                HorizontalDivider(color = dividerColor)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = badgeBg,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .then(
-                                    if (!isReadOnly) {
-                                        Modifier.clickable {
-                                            AppHaptics.trigger(context)
-                                            onTogglePaid()
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        ) {
-                            AnimatedContent(
-                                targetState = isPaid to (statusTextOverride ?: defaultStatusLabel),
-                                transitionSpec = {
-                                    (fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.85f)) togetherWith
-                                        (fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.85f))
-                                },
-                                label = "allowance_badge_content"
-                            ) { (paidState, badgeLabel) ->
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (paidState) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = "Paid",
-                                            tint = badgeText,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = badgeLabel,
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = badgeText,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-
-                        if (isPaid && !paidDate.isNullOrBlank()) {
-                            Text(
-                                text = paidDate,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = badgeText,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = pdfChipBg,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(circleSurface.copy(alpha = if (isDark) 1f else 0.9f))
                             .clickable {
                                 AppHaptics.trigger(context)
                                 onCardClick()
-                            }
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PictureAsPdf,
-                                contentDescription = "Open PDF",
-                                tint = accentBlue,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = "PDF",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = accentBlue,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                        Icon(
+                            imageVector = Icons.Default.PictureAsPdf,
+                            contentDescription = "Open PDF",
+                            tint = typeAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Text(
+                        text = title,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = typeAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "₹${formatInr(amount)}",
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = amountColor,
+                        style = tabularStyle,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = metaLine,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = subtitleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (progressFraction != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(typeAccent.copy(alpha = 0.18f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressFraction)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(50))
+                                .background(if (isPaid) paidGreen else typeAccent)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(50))
+                    .then(
+                        if (!isReadOnly) {
+                            Modifier.clickable {
+                                AppHaptics.trigger(context)
+                                onTogglePaid()
+                            }
+                        } else {
+                            Modifier
                         }
+                    ),
+                shape = RoundedCornerShape(50),
+                color = btnBg
+            ) {
+                AnimatedContent(
+                    targetState = isPaid to buttonLabel,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.92f)) togetherWith
+                            (fadeOut(tween(130)) + scaleOut(tween(130), targetScale = 0.92f))
+                    },
+                    label = "mb8_badge_content"
+                ) { (paidState, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (paidState) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = "Paid",
+                                tint = btnFg,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = label,
+                            fontSize = if (label.length > 14) 9.5.sp else 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = btnFg,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

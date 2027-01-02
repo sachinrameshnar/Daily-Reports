@@ -467,6 +467,7 @@ service cloud.firestore {
     function isValidAppSettings(data) {
       return hasOnlyAllowedFields([
           'otRate', 'foodRate', 'dateRateOverrides', 'adminUsername', 'adminPin', 'employeePins',
+          'waLeadMinutes', 'waLocationName', 'staffChangesDriveUrl', 'driveFoldersJson',
           'adminLogoutAllAt', 'employeeLogoutAllAt',
           'githubRepo', 'updateVersion', 'updateReleaseTitle', 'updateReleaseNotes',
           'updateApkUrl', 'updateApkName', 'updateApkSizeBytes', 'updateReleasePageUrl',
@@ -480,6 +481,10 @@ service cloud.firestore {
         (!('adminUsername' in data) || validString(data.adminUsername, 1, 60)) &&
         (!('adminPin' in data) || validString(data.adminPin, 4, 40)) &&
         (!('employeePins' in data) || (data.employeePins is map && data.employeePins.size() <= 100)) &&
+        (!('waLeadMinutes' in data) || (data.waLeadMinutes is int && data.waLeadMinutes >= 1 && data.waLeadMinutes <= 180)) &&
+        (!('waLocationName' in data) || validString(data.waLocationName, 0, 100)) &&
+        (!('staffChangesDriveUrl' in data) || validString(data.staffChangesDriveUrl, 0, 500)) &&
+        (!('driveFoldersJson' in data) || validString(data.driveFoldersJson, 0, 50000)) &&
         (!('adminLogoutAllAt' in data) || (data.adminLogoutAllAt is int && data.adminLogoutAllAt >= 0)) &&
         (!('employeeLogoutAllAt' in data) || (data.employeeLogoutAllAt is map && data.employeeLogoutAllAt.size() <= 100)) &&
         (!('githubRepo' in data) || validString(data.githubRepo, 0, 200)) &&
