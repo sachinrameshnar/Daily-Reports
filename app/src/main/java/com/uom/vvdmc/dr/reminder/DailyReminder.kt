@@ -13,19 +13,19 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.uom.vvdmc.dr.MainActivity
 import com.uom.vvdmc.dr.R
 import com.uom.vvdmc.dr.data.EmployeeNameMapper
@@ -33,6 +33,10 @@ import com.uom.vvdmc.dr.data.FirestoreSyncManager
 import com.uom.vvdmc.dr.data.ReportRepository
 import com.uom.vvdmc.dr.data.StaffRepository
 import com.uom.vvdmc.dr.security.RoleAccessController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -113,14 +117,44 @@ class DailyReminderReceiver : BroadcastReceiver() {
                         }
                     }
                 }
-                val shown = DailyReminderHelper.showShiftWhatsAppReminderNotification(
-                    context = context,
-                    requestedShiftNumber = shiftNumber,
-                    isRepeat = isRepeat,
-                    onVoiceComplete = completeOnce
-                )
-                if (!shown) {
-                    completeOnce()
+                val appCtx = context.applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val today = LocalDate.now()
+                        val todayStr = today.format(DateTimeFormatter.ofPattern("dd-MM-yyyy"))
+                        val monthYearKey = today.format(DateTimeFormatter.ofPattern("MM-yyyy"))
+                        val alreadySentOrLate = shiftNumber in 1..3 && (
+                            DailyReminderHelper.isShiftWaSent(appCtx, todayStr, shiftNumber) ||
+                                System.currentTimeMillis() >= DailyReminderHelper.shiftStartMillisFor(shiftNumber)
+                            )
+                        if (shiftNumber in 1..3 && !alreadySentOrLate) {
+                            withTimeoutOrNull(4_000L) {
+                                FirestoreSyncManager.syncShiftDataOnceForReminder(
+                                    context = appCtx,
+                                    todayDateStr = todayStr,
+                                    monthYearKey = monthYearKey
+                                )
+                            }
+                        }
+                        DailyReminderHelper.showShiftWhatsAppReminderNotification(
+                            context = appCtx,
+                            requestedShiftNumber = shiftNumber,
+                            isRepeat = isRepeat
+                        )
+                    } catch (e: Exception) {
+                        Log.w("DailyReminderReceiver", "Shift WA reminder error", e)
+                        try {
+                            DailyReminderHelper.showShiftWhatsAppReminderNotification(
+                                context = appCtx,
+                                requestedShiftNumber = shiftNumber,
+                                isRepeat = isRepeat
+                            )
+                        } catch (_: Exception) {
+                            // Ignore fallback failure
+                        }
+                    } finally {
+                        completeOnce()
+                    }
                 }
             } else {
                 DailyReminderHelper.cancelShiftWaReminders(context)
@@ -229,23 +263,24 @@ object ShiftWhatsAppFormatter {
 
 object ShiftVoiceAlertHelper {
     private const val TAG = "ShiftVoiceAlert"
-    private const val UTTERANCE_PREFIX = "wa_shift_voice_"
-    private const val MAX_HOLD_MS = 18_000L
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
-    private var tts: TextToSpeech? = null
-    @Volatile
-    private var pendingInitTts: TextToSpeech? = null
-    @Volatile
-    private var activeUtteranceId: String? = null
+    private var mediaPlayer: MediaPlayer? = null
     @Volatile
     private var activeCallback: (() -> Unit)? = null
-    private var timeoutRunnable: Runnable? = null
 
+    fun voiceRawUri(context: Context): Uri {
+        return "android.resource://${context.packageName}/${R.raw.wa_shift_voice}".toUri()
+    }
+
+    /**
+     * Plays the bundled offline Marathi voice clip (res/raw/wa_shift_voice.mp3).
+     * Works instantly with zero Text-to-Speech dependency or network access.
+     */
     fun speak(
         context: Context,
-        message: String,
+        @Suppress("UNUSED_PARAMETER") message: String = DailyReminderHelper.WA_VOICE_MESSAGE,
         forceMediaStream: Boolean = false,
         onStatusError: ((String) -> Unit)? = null,
         onComplete: (() -> Unit)? = null
@@ -268,162 +303,58 @@ object ShiftVoiceAlertHelper {
             }
         }
 
-        val myUtteranceId = "$UTTERANCE_PREFIX${System.currentTimeMillis()}"
         val doneGuard = AtomicBoolean(false)
         val finishNow: () -> Unit = {
             if (doneGuard.compareAndSet(false, true)) {
-                timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-                timeoutRunnable = null
-                if (activeUtteranceId == myUtteranceId) {
-                    activeUtteranceId = null
-                    activeCallback = null
-                }
+                releaseOnMainThread()
                 onComplete?.invoke()
             }
         }
 
         mainHandler.post {
             stopOnMainThread()
-            activeUtteranceId = myUtteranceId
             activeCallback = finishNow
-
-            val timeout = Runnable {
-                Log.w(TAG, "Voice alert timed out for utterance $myUtteranceId")
+            try {
+                val player = MediaPlayer()
+                val usage = if (forceMediaStream) {
+                    AudioAttributes.USAGE_MEDIA
+                } else {
+                    AudioAttributes.USAGE_NOTIFICATION
+                }
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(usage)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                player.setDataSource(appCtx, voiceRawUri(appCtx))
+                player.setOnCompletionListener {
+                    mainHandler.post { finishNow() }
+                }
+                player.setOnErrorListener { _, what, extra ->
+                    Log.w(TAG, "MediaPlayer error what=$what extra=$extra")
+                    mainHandler.post {
+                        onStatusError?.invoke("Voice ऑडिओ वाजवताना त्रुटी आली.")
+                        finishNow()
+                    }
+                    true
+                }
+                player.setOnPreparedListener { mp ->
+                    try {
+                        mp.start()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "MediaPlayer start failed", e)
+                        onStatusError?.invoke("Voice सुरू करता आला नाही.")
+                        finishNow()
+                    }
+                }
+                mediaPlayer = player
+                player.prepareAsync()
+            } catch (e: Exception) {
+                Log.w(TAG, "MediaPlayer setup failed", e)
+                onStatusError?.invoke("Voice त्रुटी: ${e.localizedMessage ?: "Unknown"}")
                 finishNow()
             }
-            timeoutRunnable = timeout
-            mainHandler.postDelayed(timeout, MAX_HOLD_MS)
-
-            val speakBlock: (TextToSpeech) -> Unit = { engine ->
-                try {
-                    val chosenLocale = applyBestLanguage(engine)
-                    if (chosenLocale == null) {
-                        Log.w(TAG, "No supported Marathi/Hindi TTS voice installed.")
-                        onStatusError?.invoke("फोनवर मराठी/हिंदी Voice पॅक नाही. Settings > Text-to-Speech मधून डाउनलोड करा.")
-                        finishNow()
-                    } else {
-                        Log.d(TAG, "Speaking with locale=$chosenLocale, forceMedia=$forceMediaStream")
-                        engine.setSpeechRate(0.95f)
-                        engine.setPitch(1.0f)
-                        val streamType = if (forceMediaStream) {
-                            AudioManager.STREAM_MUSIC
-                        } else {
-                            AudioManager.STREAM_NOTIFICATION
-                        }
-                        val usage = if (forceMediaStream) {
-                            AudioAttributes.USAGE_MEDIA
-                        } else {
-                            AudioAttributes.USAGE_NOTIFICATION
-                        }
-                        engine.setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(usage)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
-                        engine.setOnUtteranceProgressListener(
-                            object : UtteranceProgressListener() {
-                                override fun onStart(utteranceId: String?) = Unit
-                                override fun onDone(utteranceId: String?) {
-                                    if (utteranceId == myUtteranceId) {
-                                        mainHandler.post { finishNow() }
-                                    }
-                                }
-                                @Deprecated("Deprecated in Java")
-                                override fun onError(utteranceId: String?) {
-                                    if (utteranceId == myUtteranceId) {
-                                        mainHandler.post {
-                                            onStatusError?.invoke("Voice वाजवताना त्रुटी आली.")
-                                            finishNow()
-                                        }
-                                    }
-                                }
-                                override fun onError(utteranceId: String?, errorCode: Int) {
-                                    if (utteranceId == myUtteranceId) {
-                                        Log.w(TAG, "TTS errorCode=$errorCode")
-                                        mainHandler.post {
-                                            onStatusError?.invoke("Voice वाजवताना त्रुटी आली (कोड: $errorCode).")
-                                            finishNow()
-                                        }
-                                    }
-                                }
-                            }
-                        )
-                        val params = Bundle().apply {
-                            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, streamType)
-                            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
-                        }
-                        val speakText = if (chosenLocale.language == "en") {
-                            "Attention! Time to send your duty report on WhatsApp group."
-                        } else {
-                            message
-                        }
-                        val res = engine.speak(speakText, TextToSpeech.QUEUE_FLUSH, params, myUtteranceId)
-                        if (res != TextToSpeech.SUCCESS) {
-                            Log.w(TAG, "TTS speak() returned $res")
-                            onStatusError?.invoke("Voice सुरू करता आला नाही (TTS Error).")
-                            finishNow()
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "TTS speak exception", e)
-                    onStatusError?.invoke("Voice त्रुटी: ${e.localizedMessage ?: "Unknown"}")
-                    finishNow()
-                }
-            }
-
-            val existing = tts
-            if (existing != null) {
-                speakBlock(existing)
-            } else {
-                initTtsAndSpeak(appCtx, triedGoogleFallback = false, speakBlock = speakBlock) { errMsg ->
-                    onStatusError?.invoke(errMsg)
-                    finishNow()
-                }
-            }
-        }
-    }
-
-    private fun initTtsAndSpeak(
-        appCtx: Context,
-        triedGoogleFallback: Boolean,
-        speakBlock: (TextToSpeech) -> Unit,
-        onError: (String) -> Unit
-    ) {
-        try {
-            val engineRef = arrayOfNulls<TextToSpeech>(1)
-            val listener = TextToSpeech.OnInitListener { status ->
-                mainHandler.post {
-                    val engine = engineRef[0] ?: pendingInitTts
-                    pendingInitTts = null
-                    if (status == TextToSpeech.SUCCESS && engine != null) {
-                        tts = engine
-                        speakBlock(engine)
-                    } else {
-                        Log.w(TAG, "TTS init failed status=$status, triedGoogleFallback=$triedGoogleFallback")
-                        try {
-                            engine?.shutdown()
-                        } catch (_: Exception) {
-                            // Ignore shutdown failure
-                        }
-                        if (!triedGoogleFallback) {
-                            initTtsAndSpeak(appCtx, triedGoogleFallback = true, speakBlock = speakBlock, onError = onError)
-                        } else {
-                            onError("फोनवर Text-to-Speech (Google Speech) उपलब्ध नाही.")
-                        }
-                    }
-                }
-            }
-            val instance = if (triedGoogleFallback) {
-                TextToSpeech(appCtx, listener, "com.google.android.tts")
-            } else {
-                TextToSpeech(appCtx, listener)
-            }
-            engineRef[0] = instance
-            pendingInitTts = instance
-        } catch (e: Exception) {
-            Log.w(TAG, "TTS constructor failed", e)
-            onError("Text-to-Speech सुरू करता आला नाही.")
         }
     }
 
@@ -435,34 +366,28 @@ object ShiftVoiceAlertHelper {
         }
     }
 
-    private fun stopOnMainThread() {
-        timeoutRunnable?.let { mainHandler.removeCallbacks(it) }
-        timeoutRunnable = null
-        activeUtteranceId = null
-        try {
-            tts?.stop()
-        } catch (_: Exception) {
-            // Ignore TTS stop failures
-        }
-        val cb = activeCallback
+    private fun releaseOnMainThread() {
+        val player = mediaPlayer
+        mediaPlayer = null
         activeCallback = null
-        cb?.invoke()
-    }
-
-    private fun applyBestLanguage(engine: TextToSpeech): Locale? {
-        val candidates = listOf(
-            Locale.forLanguageTag("mr-IN"),
-            Locale.forLanguageTag("hi-IN"),
-            Locale.forLanguageTag("en-IN"),
-            Locale.ENGLISH
-        )
-        for (locale in candidates) {
-            val res = engine.setLanguage(locale)
-            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                return locale
+        if (player != null) {
+            try {
+                if (player.isPlaying) player.stop()
+            } catch (_: Exception) {
+                // Ignore stop failures
+            }
+            try {
+                player.release()
+            } catch (_: Exception) {
+                // Ignore release failures
             }
         }
-        return null
+    }
+
+    private fun stopOnMainThread() {
+        val cb = activeCallback
+        releaseOnMainThread()
+        cb?.invoke()
     }
 }
 
@@ -482,7 +407,9 @@ object DailyReminderHelper {
 
     private const val CHANNEL_ID = "admin_shift_duty_alert_channel_v2"
     private const val LEGACY_CHANNEL_ID = "admin_shift_duty_alert_channel"
-    private const val WA_CHANNEL_ID = "admin_shift_wa_reminder_channel_v1"
+    private const val LEGACY_WA_CHANNEL_ID = "admin_shift_wa_reminder_channel_v1"
+    private const val WA_VOICE_CHANNEL_ID = "shift_wa_voice_reminder_channel_v2"
+    private const val WA_SILENT_CHANNEL_ID = "shift_wa_sound_reminder_channel_v2"
     private const val ACTION_SHIFT_DUTY_ALERT = "com.uom.vvdmc.dr.ACTION_SHIFT_DUTY_ALERT"
     const val ACTION_SHIFT_WA_REMINDER = "com.uom.vvdmc.dr.ACTION_SHIFT_WA_REMINDER"
     const val ACTION_SHIFT_WA_REPEAT = "com.uom.vvdmc.dr.ACTION_SHIFT_WA_REPEAT"
@@ -569,6 +496,8 @@ object DailyReminderHelper {
             NotificationManagerCompat.from(context).cancel(shift.requestCode)
         }
     }
+
+    internal fun shiftStartMillisFor(shiftNumber: Int): Long = shiftStartMillisToday(shiftNumber)
 
     private fun shiftStartMillisToday(shiftNumber: Int): Long {
         val startHour = when (shiftNumber) {
@@ -733,6 +662,7 @@ object DailyReminderHelper {
     fun ensureNotificationChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+        manager.deleteNotificationChannel(LEGACY_WA_CHANNEL_ID)
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val audioAttrs = AudioAttributes.Builder()
@@ -750,22 +680,39 @@ object DailyReminderHelper {
             }
             manager.createNotificationChannel(channel)
         }
-        if (manager.getNotificationChannel(WA_CHANNEL_ID) == null) {
+        if (manager.getNotificationChannel(WA_VOICE_CHANNEL_ID) == null) {
+            val voiceUri = ShiftVoiceAlertHelper.voiceRawUri(context)
+            val voiceAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val waVoiceChannel = NotificationChannel(
+                WA_VOICE_CHANNEL_ID,
+                "Shift WhatsApp Voice Reminder",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Plays Marathi voice reminder before your shift until WhatsApp message is sent."
+                enableVibration(true)
+                setSound(voiceUri, voiceAttrs)
+            }
+            manager.createNotificationChannel(waVoiceChannel)
+        }
+        if (manager.getNotificationChannel(WA_SILENT_CHANNEL_ID) == null) {
             val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             val audioAttrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
-            val waChannel = NotificationChannel(
-                WA_CHANNEL_ID,
-                "Shift WhatsApp Reminder (Admin)",
+            val waSoundChannel = NotificationChannel(
+                WA_SILENT_CHANNEL_ID,
+                "Shift WhatsApp Reminder",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Reminds Admin 30 min before each shift (06:30, 14:30, 22:30) to send duty message on WhatsApp."
+                description = "Reminds before your shift to send duty message on WhatsApp (standard tone, no voice)."
                 enableVibration(true)
                 setSound(soundUri, audioAttrs)
             }
-            manager.createNotificationChannel(waChannel)
+            manager.createNotificationChannel(waSoundChannel)
         }
     }
 
@@ -1141,14 +1088,22 @@ object DailyReminderHelper {
         }
         val statusFooter = if (todayReport == null) "\n(आजचा रिपोर्ट सेव्ह नाही — शेड्यूलनुसार यादी)" else ""
 
-        val builder = NotificationCompat.Builder(context, WA_CHANNEL_ID)
+        val useVoiceChannel = rawStaff.isNotEmpty() && isVoiceReminderEnabled(context)
+        val targetChannelId = if (useVoiceChannel) WA_VOICE_CHANNEL_ID else WA_SILENT_CHANNEL_ID
+        val targetSoundUri = if (useVoiceChannel) {
+            ShiftVoiceAlertHelper.voiceRawUri(context)
+        } else {
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        }
+
+        val builder = NotificationCompat.Builder(context, targetChannelId)
             .setSmallIcon(R.drawable.ic_daily_entry)
             .setContentTitle(notificationTitle)
             .setContentText(shortPreview)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$waMessage$statusFooter"))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(targetSoundUri)
+            .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setContentIntent(if (rawStaff.isNotEmpty()) waPendingIntent else openAppPendingIntent)
@@ -1174,16 +1129,9 @@ object DailyReminderHelper {
             scheduleNextShiftWaRepeat(context, effectiveShiftNumber)
         }
 
-        if (rawStaff.isNotEmpty() && isVoiceReminderEnabled(context)) {
-            ShiftVoiceAlertHelper.speak(
-                context = context,
-                message = WA_VOICE_MESSAGE,
-                forceMediaStream = isTest,
-                onComplete = onVoiceComplete
-            )
-        } else {
-            onVoiceComplete?.invoke()
-        }
+        // Native NotificationChannel sound plays res/raw/wa_shift_voice.mp3 automatically
+        // even when the app is closed, killed, or offline (zero TTS delay or receiver timeout).
+        onVoiceComplete?.invoke()
         return true
     }
 

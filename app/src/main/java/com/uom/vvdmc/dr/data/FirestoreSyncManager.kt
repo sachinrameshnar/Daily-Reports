@@ -3179,6 +3179,168 @@ object FirestoreSyncManager {
         return true
     }
 
+    /**
+     * Lightweight 2-document fetch used right before a shift WhatsApp reminder fires
+     * so employees with closed apps always see the latest duty/OT assignment.
+     */
+    suspend fun syncShiftDataOnceForReminder(
+        context: Context,
+        todayDateStr: String,
+        monthYearKey: String
+    ): Boolean {
+        val appContext = context.applicationContext
+        init(appContext)
+        if (!isOnline(appContext)) return false
+        val authed = ensureAuthSuspended()
+        if (!authed) return false
+
+        val reportDocId = DailyReport.docIdForDate(todayDateStr)
+        var anyFetched = false
+
+        // 1. Fetch today's report document (single read)
+        val reportDoc = fetchDocumentFromServer(COL_REPORTS, reportDocId)
+        if (reportDoc != null) {
+            anyFetched = true
+            FirebaseUsageTracker.recordRead(
+                context = appContext,
+                count = 1L,
+                estimatedBytes = if (reportDoc.exists()) {
+                    FirebaseUsageTracker.estimateDocumentSizeBytes(COL_REPORTS, reportDoc.id, reportDoc.data)
+                } else {
+                    0L
+                }
+            )
+            if (reportDoc.exists()) {
+                val pendingDeletes = getSyncSet(appContext, KEY_PENDING_REPORT_DELETES)
+                val pendingUpserts = getSyncSet(appContext, KEY_PENDING_REPORT_UPSERTS)
+                val date = reportDoc.getString("date")
+                val id = reportDoc.getString("id") ?: reportDoc.id
+                if (!date.isNullOrBlank() && id !in pendingDeletes && reportDocId !in pendingUpserts) {
+                    val remoteReport = DailyReport(
+                        id = id,
+                        date = date,
+                        dayOfWeek = reportDoc.getString("dayOfWeek").orEmpty(),
+                        shift1Staff = readStringList(reportDoc.get("shift1Staff")),
+                        shift2Staff = readStringList(reportDoc.get("shift2Staff")),
+                        shift3Staff = readStringList(reportDoc.get("shift3Staff")),
+                        relievers = readStringList(reportDoc.get("relievers")),
+                        shift1Absent = reportDoc.getString("shift1Absent").orEmpty(),
+                        shift1Ot = reportDoc.getString("shift1Ot").orEmpty(),
+                        shift2Absent = reportDoc.getString("shift2Absent").orEmpty(),
+                        shift2Ot = reportDoc.getString("shift2Ot").orEmpty(),
+                        shift3Absent = reportDoc.getString("shift3Absent").orEmpty(),
+                        shift3Ot = reportDoc.getString("shift3Ot").orEmpty(),
+                        specialNote = reportDoc.getString("specialNote").orEmpty()
+                    )
+                    val targetId = DailyReport.docIdForDate(remoteReport.date)
+                    val prefs = appContext.getSharedPreferences("reports_data_prefs", Context.MODE_PRIVATE)
+                    val existing = ReportRepository(appContext).getAllReports()
+                        .filterNot { DailyReport.docIdForDate(it.date) == targetId }
+                    val merged = (existing + remoteReport)
+                        .distinctBy { DailyReport.docIdForDate(it.date) }
+                        .sortedByDescending { dateSortKey(it.date) }
+                    val arr = JSONArray()
+                    merged.forEach { arr.put(it.toJson()) }
+                    val newJson = arr.toString()
+                    if (newJson != prefs.getString("key_reports_list", null)) {
+                        prefs.edit { putString("key_reports_list", newJson) }
+                        _reportsSyncVersion.value++
+                    }
+                }
+            }
+        }
+
+        // 2. Fetch current month's duty schedule document (single read)
+        if (monthYearKey.matches(Regex("\\d{2}-\\d{4}"))) {
+            val scheduleDoc = fetchDocumentFromServer(COL_SCHEDULES, monthYearKey)
+            if (scheduleDoc != null) {
+                anyFetched = true
+                FirebaseUsageTracker.recordRead(
+                    context = appContext,
+                    count = 1L,
+                    estimatedBytes = if (scheduleDoc.exists()) {
+                        FirebaseUsageTracker.estimateDocumentSizeBytes(COL_SCHEDULES, scheduleDoc.id, scheduleDoc.data)
+                    } else {
+                        0L
+                    }
+                )
+                if (scheduleDoc.exists()) {
+                    val pendingDeletes = getSyncSet(appContext, KEY_PENDING_SCHEDULE_DELETES)
+                    val pendingUpserts = getSyncSet(appContext, KEY_PENDING_SCHEDULE_UPSERTS)
+                    if (monthYearKey !in pendingDeletes && monthYearKey !in pendingUpserts) {
+                        val rawSettings = scheduleDoc.get("settings") as? List<*> ?: emptyList<Any>()
+                        val settings = rawSettings.mapNotNull { item ->
+                            val map = item as? Map<*, *> ?: return@mapNotNull null
+                            val empId = map["employeeId"] as? String ?: return@mapNotNull null
+                            val empName = map["employeeName"] as? String ?: ""
+                            val weeklyOff = map["weeklyOffDay"] as? String ?: "Monday"
+                            val shiftName = map["defaultShift"] as? String ?: DutyShift.FIRST.name
+                            val defaultShift = try {
+                                DutyShift.valueOf(shiftName)
+                            } catch (_: Exception) {
+                                DutyShift.FIRST
+                            }
+                            val foodPageNo = map["foodPageNo"] as? String ?: ""
+                            val otPageNo = map["otPageNo"] as? String ?: ""
+                            val rawOverrides = map["dateOverrides"] as? Map<*, *> ?: emptyMap<Any, Any>()
+                            val overrides = mutableMapOf<String, DutyShift>()
+                            rawOverrides.forEach { (k, v) ->
+                                val dateKey = k as? String ?: return@forEach
+                                val sName = v as? String ?: return@forEach
+                                try {
+                                    overrides[dateKey] = DutyShift.valueOf(sName)
+                                } catch (_: Exception) {
+                                }
+                            }
+                            EmployeeMonthSetting(
+                                employeeId = empId,
+                                employeeName = empName,
+                                weeklyOffDay = weeklyOff,
+                                defaultShift = defaultShift,
+                                foodPageNo = foodPageNo,
+                                otPageNo = otPageNo,
+                                dateOverrides = overrides
+                            )
+                        }
+                        val remoteSchedule = MonthlyDutySchedule(
+                            monthYearKey = monthYearKey,
+                            settings = settings
+                        )
+                        val staffPrefs = appContext.getSharedPreferences("staff_prefs", Context.MODE_PRIVATE)
+                        val existing = readLocalSchedules(staffPrefs)
+                            .filterNot { it.monthYearKey == monthYearKey }
+                        val merged = (existing + remoteSchedule).sortedBy { it.monthYearKey }
+                        val arr = JSONArray()
+                        merged.forEach { arr.put(it.toJson()) }
+                        val newJson = arr.toString()
+                        if (newJson != staffPrefs.getString("key_schedules_json", null)) {
+                            staffPrefs.edit { putString("key_schedules_json", newJson) }
+                            _schedulesSyncVersion.value++
+                        }
+                    }
+                }
+            }
+        }
+
+        return anyFetched
+    }
+
+    private suspend fun fetchDocumentFromServer(
+        collectionName: String,
+        documentId: String
+    ): DocumentSnapshot? = suspendCancellableCoroutine { cont ->
+        db().collection(collectionName)
+            .document(documentId)
+            .get(Source.SERVER)
+            .addOnSuccessListener { snapshot ->
+                if (cont.isActive) cont.resume(snapshot)
+            }
+            .addOnFailureListener { e ->
+                Log.w(TAG, "Background doc fetch failed for $collectionName/$documentId", e)
+                if (cont.isActive) cont.resume(null)
+            }
+    }
+
     private suspend fun ensureAuthSuspended(): Boolean = suspendCancellableCoroutine { cont ->
         val firebaseAuth = auth()
         if (firebaseAuth.currentUser != null) {

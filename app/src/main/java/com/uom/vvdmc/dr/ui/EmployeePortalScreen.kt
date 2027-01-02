@@ -5,10 +5,13 @@ package com.uom.vvdmc.dr.ui
 import android.app.DatePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -64,6 +67,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreTime
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -92,6 +96,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -126,12 +131,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.uom.vvdmc.dr.data.EmployeeNameMapper
 import com.uom.vvdmc.dr.data.FirestoreSyncManager
 import com.uom.vvdmc.dr.data.StaffRepository
 import com.uom.vvdmc.dr.model.DailyReport
 import com.uom.vvdmc.dr.model.StaffMember
 import com.uom.vvdmc.dr.reminder.DailyReminderHelper
+import com.uom.vvdmc.dr.reminder.EmployeeAlertServiceController
 import com.uom.vvdmc.dr.reminder.ShiftVoiceAlertHelper
 import com.uom.vvdmc.dr.ui.theme.isAppDarkTheme
 import kotlinx.coroutines.Dispatchers
@@ -214,6 +224,25 @@ fun EmployeeProfileScreen(
     }
     var waVoiceEnabled by rememberSaveable {
         mutableStateOf(DailyReminderHelper.isVoiceReminderEnabled(context))
+    }
+    var isBatteryUnrestricted by remember {
+        mutableStateOf(EmployeeAlertServiceController.isBatteryOptimizationIgnored(context))
+    }
+    var canExactAlarm by remember {
+        mutableStateOf(DailyReminderHelper.canScheduleExactAlarms(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isBatteryUnrestricted = EmployeeAlertServiceController.isBatteryOptimizationIgnored(context)
+                canExactAlarm = DailyReminderHelper.canScheduleExactAlarms(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
     var hapticSectionExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -1209,6 +1238,93 @@ fun EmployeeProfileScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                            color = cardBorder.copy(alpha = 0.7f)
+                        )
+
+                        // Row 4: Background Alerts & Exact Timing (Battery + Exact Alarm)
+                        val alertsReady = isBatteryUnrestricted && canExactAlarm
+                        val alertAccent = if (alertsReady) waGreen else warnOrange
+                        val alertSoftBg = if (alertsReady) waSoftBg else warnBg
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    val targetIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !canExactAlarm) {
+                                        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                            data = "package:${context.packageName}".toUri()
+                                        }
+                                    } else {
+                                        EmployeeAlertServiceController.createBatteryOptimizationIntent(context)
+                                    }
+                                    try {
+                                        context.startActivity(targetIntent)
+                                    } catch (_: Exception) {
+                                        Toast.makeText(
+                                            context,
+                                            "Settings मधून Battery Unrestricted आणि Alarms & Reminders परवानगी द्या.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(alertSoftBg),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = alertAccent,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Background Alerts & Timing",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = when {
+                                        !canExactAlarm && !isBatteryUnrestricted ->
+                                            "Exact Alarm व Battery Unrestricted परवानगी द्या"
+                                        !canExactAlarm ->
+                                            "अचूक ३० मि. अलार्मसाठी Exact Alarm सुरू करा"
+                                        !isBatteryUnrestricted ->
+                                            "अ‍ॅप बंद असताना अलर्टसाठी Battery Unrestricted करा"
+                                        else ->
+                                            "सक्रिय — OT/Food व Shift Voice अलर्ट तयार आहेत"
+                                    },
+                                    fontSize = 11.5.sp,
+                                    color = if (alertsReady) waGreen else warnOrange,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = alertSoftBg
+                            ) {
+                                Text(
+                                    text = if (alertsReady) "READY" else "FIX",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = alertAccent,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
                             }
                         }
                     }
