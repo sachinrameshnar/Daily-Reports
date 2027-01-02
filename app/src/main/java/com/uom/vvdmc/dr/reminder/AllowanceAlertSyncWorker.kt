@@ -30,7 +30,7 @@ class AllowanceAlertSyncWorker(
             return Result.success()
         }
 
-        EmployeeAlertServiceController.startIfEmployee(ctx)
+        EmployeeAlertServiceController.stop(ctx)
 
         return try {
             val synced = FirestoreSyncManager.syncAllowanceAlertsOnceForEmployee(ctx)

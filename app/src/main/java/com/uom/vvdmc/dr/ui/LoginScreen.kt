@@ -118,6 +118,7 @@ fun LoginScreen(
     val allMembers = remember(staffSyncVersion) { staffRepository.getStaffMembers() }
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    PagerSwipeHaptics(pagerState)
     val coroutineScope = rememberCoroutineScope()
     val selectedRoleTab = pagerState.currentPage // 0 = Admin, 1 = Employee
 

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
@@ -106,10 +108,16 @@ private enum class HolidaySectionFilter(val label: String) {
 
 @Composable
 fun PublicHolidaySpecialLeaveSection(
-    repository: StaffRepository
+    repository: StaffRepository,
+    lockedEmployeeId: String? = null,
+    isReadOnly: Boolean = false,
+    onOpenMenu: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val isAdmin = RoleAccessController.isAdminSession(context)
+    val canEdit = isAdmin && !isReadOnly
+    val effectiveLockedEmployeeId = lockedEmployeeId?.takeIf { it.isNotBlank() }
     val staffSyncVersion by FirestoreSyncManager.staffSyncVersion.collectAsState()
     val photosSyncVersion by FirestoreSyncManager.photosSyncVersion.collectAsState()
     val holidayLeaveSyncVersion by FirestoreSyncManager.holidayLeaveSyncVersion.collectAsState()
@@ -117,6 +125,8 @@ fun PublicHolidaySpecialLeaveSection(
     var storeVersion by remember { mutableIntStateOf(0) }
 
     val isDark = isAppDarkTheme()
+    val pageBg = if (isDark) MaterialTheme.colorScheme.background else Color(0xFFF4F7FB)
+    val headerBlue = if (isDark) Color(0xFF01579B) else Color(0xFF0288D1)
     val navyPrimary = if (isDark) Color(0xFF153458) else Color(0xFF1B365D)
     val navyDeep = if (isDark) Color(0xFF0D213A) else Color(0xFF0F2645)
     val orangeAccent = if (isDark) Color(0xFFFFB74D) else Color(0xFFE65100)
@@ -130,8 +140,12 @@ fun PublicHolidaySpecialLeaveSection(
     val allMembers = remember(staffSyncVersion) {
         repository.getStaffMembers()
     }
-    val staffMembers = remember(allMembers) {
-        allMembers.filter { it.isActive }.ifEmpty { allMembers }
+    val staffMembers = remember(allMembers, effectiveLockedEmployeeId) {
+        if (effectiveLockedEmployeeId != null) {
+            allMembers.filter { it.id == effectiveLockedEmployeeId }
+        } else {
+            allMembers.filter { it.isActive }.ifEmpty { allMembers }
+        }
     }
 
     val yearOptions = remember(storeVersion, holidayLeaveSyncVersion) {
@@ -201,198 +215,347 @@ fun PublicHolidaySpecialLeaveSection(
         ).show()
     }
 
-    LazyColumn(
-        modifier = Modifier
+    Column(
+        modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp),
-        contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .then(if (onOpenMenu != null) Modifier.background(pageBg) else Modifier)
     ) {
-        // 1. Hero Header + Year Selector Card (Navy + White + Orange)
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, navyPrimary.copy(alpha = 0.28f)),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.5.dp)
+        if (onOpenMenu != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(headerBlue)
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Navy Gradient Top Banner
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(listOf(navyDeep, navyPrimary))
-                            )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                IconButton(
+                    onClick = {
+                        AppHaptics.trigger(context)
+                        onOpenMenu()
+                    },
+                    modifier = Modifier.align(Alignment.CenterStart)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = "Menu",
+                        tint = Color.White
+                    )
+                }
+
+                Text(
+                    text = "Holiday & Leave",
+                    color = Color.White,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+
+                CloudSyncTopBarAction(
+                    compact = true,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp)
+                )
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+            contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+        // 1. HL2 Header + Split Navy & Amber Gradient Quota Cards
+        item {
+            val currentIdx = yearOptions.indexOf(selectedYearKey).coerceAtLeast(0)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Holiday & Leave",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "सार्वजनिक व विशेष रजा खाते",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    // Compact Navy Year Stepper & Dropdown Pill
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isDark) Color(0xFF153458) else Color(0xFF0B2545)
                     ) {
-                        val currentIdx = yearOptions.indexOf(selectedYearKey).coerceAtLeast(0)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(end = 8.dp)
+                            IconButton(
+                                onClick = {
+                                    if (currentIdx > 0) {
+                                        AppHaptics.trigger(context)
+                                        selectedYearKey = yearOptions[currentIdx - 1]
+                                        duplicateBannerMessage = null
+                                    }
+                                },
+                                enabled = currentIdx > 0,
+                                modifier = Modifier.size(24.dp)
                             ) {
-                                Text(
-                                    text = "Public Holiday & Special Leave",
-                                    color = Color.White,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "सार्वजनिक रजा व विशेष रजा व्यवस्थापन (वर्ष $selectedYearKey)",
-                                    color = Color(0xFFFFD180),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = "Previous Year",
+                                    tint = if (currentIdx > 0) Color.White else Color.White.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
 
-                            // Calendar Year Stepper & Dropdown right beside "Public Holiday & Special Leave"
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.White.copy(alpha = 0.14f)
-                            ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(1.dp)
-                                    ) {
-                                        IconButton(
-                                            onClick = {
-                                                if (currentIdx > 0) {
-                                                    AppHaptics.trigger(context)
-                                                    selectedYearKey = yearOptions[currentIdx - 1]
-                                                    duplicateBannerMessage = null
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            AppHaptics.trigger(context)
+                                            yearMenuExpanded = true
+                                        }
+                                        .padding(horizontal = 5.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFACC15),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = selectedYearKey,
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Select Year",
+                                        tint = Color.White.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = yearMenuExpanded,
+                                    onDismissRequest = { yearMenuExpanded = false }
+                                ) {
+                                    yearOptions.forEach { yr ->
+                                        DropdownMenuItem(
+                                            text = { Text(yr, fontWeight = FontWeight.SemiBold) },
+                                            trailingIcon = {
+                                                if (yr == selectedYearKey) {
+                                                    Icon(Icons.Default.Check, contentDescription = null, tint = navyPrimary)
                                                 }
                                             },
-                                            enabled = currentIdx > 0,
-                                            modifier = Modifier.size(26.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                                contentDescription = "Previous Year",
-                                                tint = if (currentIdx > 0) Color.White else Color.White.copy(alpha = 0.35f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-
-                                        Box {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(50))
-                                                    .clickable {
-                                                        AppHaptics.trigger(context)
-                                                        yearMenuExpanded = true
-                                                    },
-                                                shape = RoundedCornerShape(50),
-                                                color = orangeButtonBg
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                                ) {
-                                                    Text(
-                                                        text = selectedYearKey,
-                                                        color = Color.White,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                    Icon(
-                                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                                        contentDescription = "Select Year",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                }
-                                            }
-
-                                            DropdownMenu(
-                                                expanded = yearMenuExpanded,
-                                                onDismissRequest = { yearMenuExpanded = false }
-                                            ) {
-                                                yearOptions.forEach { yr ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(yr, fontWeight = FontWeight.SemiBold) },
-                                                        trailingIcon = {
-                                                            if (yr == selectedYearKey) {
-                                                                Icon(Icons.Default.Check, contentDescription = null, tint = navyPrimary)
-                                                            }
-                                                        },
-                                                        onClick = {
-                                                            AppHaptics.trigger(context)
-                                                            selectedYearKey = yr
-                                                            yearMenuExpanded = false
-                                                            duplicateBannerMessage = null
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        IconButton(
                                             onClick = {
-                                                if (currentIdx < yearOptions.lastIndex) {
-                                                    AppHaptics.trigger(context)
-                                                    selectedYearKey = yearOptions[currentIdx + 1]
-                                                    duplicateBannerMessage = null
-                                                }
-                                            },
-                                            enabled = currentIdx < yearOptions.lastIndex,
-                                            modifier = Modifier.size(26.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                                contentDescription = "Next Year",
-                                                tint = if (currentIdx < yearOptions.lastIndex) Color.White else Color.White.copy(alpha = 0.35f),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
+                                                AppHaptics.trigger(context)
+                                                selectedYearKey = yr
+                                                yearMenuExpanded = false
+                                                duplicateBannerMessage = null
+                                            }
+                                        )
                                     }
                                 }
                             }
+
+                            IconButton(
+                                onClick = {
+                                    if (currentIdx < yearOptions.lastIndex) {
+                                        AppHaptics.trigger(context)
+                                        selectedYearKey = yearOptions[currentIdx + 1]
+                                        duplicateBannerMessage = null
+                                    }
+                                },
+                                enabled = currentIdx < yearOptions.lastIndex,
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = "Next Year",
+                                    tint = if (currentIdx < yearOptions.lastIndex) Color.White else Color.White.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Dual Gradient Quota Cards (Navy PH + Amber SL)
+                if (summary != null) {
+                    val phTotal = summary.holidays.size
+                    val phAvailed = summary.holidays.count { it.isAvailed }
+                    val phPending = (phTotal - phAvailed).coerceAtLeast(0)
+                    val phFrac = if (phTotal > 0) (phAvailed.toFloat() / phTotal.toFloat()).coerceIn(0f, 1f) else 0f
+
+                    val slUsed = summary.availedSpecialLeaves
+                    val slTotal = summary.totalSpecialLeaves
+                    val slLeft = summary.remainingSpecialLeaves
+                    val slFrac = if (slTotal > 0) (slUsed.toFloat() / slTotal.toFloat()).coerceIn(0f, 1f) else 0f
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    activeFilter = HolidaySectionFilter.PUBLIC_HOLIDAYS
+                                },
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.Transparent,
+                            shadowElevation = 2.dp
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF0B2545), Color(0xFF1565C0))
+                                        )
+                                    )
+                                    .padding(13.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "PUBLIC HOLIDAYS",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFACC15),
+                                    letterSpacing = 0.4.sp
+                                )
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        text = phAvailed.toString(),
+                                        fontSize = 26.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        lineHeight = 26.sp
+                                    )
+                                    Text(
+                                        text = " / $phTotal availed",
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.82f),
+                                        modifier = Modifier.padding(bottom = 3.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color.White.copy(alpha = 0.22f))
+                                ) {
+                                    if (phFrac > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(phFrac)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF4ADE80))
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "$phPending holidays pending",
+                                    fontSize = 10.sp,
+                                    color = Color.White.copy(alpha = 0.85f)
+                                )
+                            }
                         }
 
-                    // Bottom White KPI Strip
-                    if (summary != null) {
-                        val phAvailed = summary.holidays.count { it.isAvailed }
-                        Row(
+                        Surface(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                .weight(1f)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    activeFilter = HolidaySectionFilter.SPECIAL_LEAVE
+                                },
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color.Transparent,
+                            shadowElevation = 2.dp
                         ) {
-                            CompactKpiBox(
-                                label = "Public Holidays",
-                                value = "${summary.holidays.size} (Availed $phAvailed)",
-                                bgColor = blueSoftBg,
-                                fgColor = if (isDark) Color(0xFF90CAF9) else navyPrimary,
-                                modifier = Modifier.weight(1f)
-                            )
-                            CompactKpiBox(
-                                label = "Special Availed",
-                                value = "${summary.availedSpecialLeaves} / ${summary.totalSpecialLeaves}",
-                                bgColor = orangeSoftBg,
-                                fgColor = orangeAccent,
-                                modifier = Modifier.weight(1f)
-                            )
-                            CompactKpiBox(
-                                label = "Remaining",
-                                value = "${summary.remainingSpecialLeaves} Leaves",
-                                bgColor = greenBg,
-                                fgColor = greenFg,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .background(
+                                        Brush.linearGradient(
+                                            if (isDark) listOf(Color(0xFFC2410C), Color(0xFFD97706))
+                                            else listOf(Color(0xFFEA580C), Color(0xFFF59E0B))
+                                        )
+                                    )
+                                    .padding(13.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "SPECIAL LEAVE",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFFFFBEB),
+                                    letterSpacing = 0.4.sp
+                                )
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        text = slUsed.toString(),
+                                        fontSize = 26.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        lineHeight = 26.sp
+                                    )
+                                    Text(
+                                        text = " / $slTotal used",
+                                        fontSize = 11.sp,
+                                        color = Color.White.copy(alpha = 0.9f),
+                                        modifier = Modifier.padding(bottom = 3.dp)
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(Color.White.copy(alpha = 0.28f))
+                                ) {
+                                    if (slFrac > 0f) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(slFrac)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color.White)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "$slLeft leaves left",
+                                    fontSize = 10.sp,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -459,24 +622,28 @@ fun PublicHolidaySpecialLeaveSection(
                                         .padding(horizontal = 6.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    // Previous Employee Stepper Arrow
-                                    IconButton(
-                                        onClick = {
-                                            if (currentEmpIndex > 0) {
-                                                AppHaptics.trigger(context)
-                                                selectedEmployeeId = staffMembers[currentEmpIndex - 1].id
-                                                duplicateBannerMessage = null
-                                            }
-                                        },
-                                        enabled = currentEmpIndex > 0,
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                            contentDescription = "Previous Employee",
-                                            tint = if (currentEmpIndex > 0) switcherAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                                            modifier = Modifier.size(24.dp)
-                                        )
+                                    // Previous Employee Stepper Arrow (hidden when locked to single employee)
+                                    if (effectiveLockedEmployeeId == null) {
+                                        IconButton(
+                                            onClick = {
+                                                if (currentEmpIndex > 0) {
+                                                    AppHaptics.trigger(context)
+                                                    selectedEmployeeId = staffMembers[currentEmpIndex - 1].id
+                                                    duplicateBannerMessage = null
+                                                }
+                                            },
+                                            enabled = currentEmpIndex > 0,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = "Previous Employee",
+                                                tint = if (currentEmpIndex > 0) switcherAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Spacer(modifier = Modifier.width(8.dp))
                                     }
 
                                     Box(
@@ -488,7 +655,7 @@ fun PublicHolidaySpecialLeaveSection(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
+                                                .clickable(enabled = effectiveLockedEmployeeId == null) {
                                                     AppHaptics.trigger(context)
                                                     empMenuExpanded = true
                                                 }
@@ -587,24 +754,42 @@ fun PublicHolidaySpecialLeaveSection(
                                         }
                                     }
 
-                                    // Next Employee Stepper Arrow
-                                    IconButton(
-                                        onClick = {
-                                            if (currentEmpIndex < staffMembers.lastIndex) {
-                                                AppHaptics.trigger(context)
-                                                selectedEmployeeId = staffMembers[currentEmpIndex + 1].id
-                                                duplicateBannerMessage = null
-                                            }
-                                        },
-                                        enabled = currentEmpIndex < staffMembers.lastIndex,
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            contentDescription = "Next Employee",
-                                            tint = if (currentEmpIndex < staffMembers.lastIndex) switcherAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
-                                            modifier = Modifier.size(24.dp)
-                                        )
+                                    // Next Employee Stepper Arrow (hidden when locked to single employee)
+                                    if (effectiveLockedEmployeeId == null) {
+                                        IconButton(
+                                            onClick = {
+                                                if (currentEmpIndex < staffMembers.lastIndex) {
+                                                    AppHaptics.trigger(context)
+                                                    selectedEmployeeId = staffMembers[currentEmpIndex + 1].id
+                                                    duplicateBannerMessage = null
+                                                }
+                                            },
+                                            enabled = currentEmpIndex < staffMembers.lastIndex,
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Next Employee",
+                                                tint = if (currentEmpIndex < staffMembers.lastIndex) switcherAccent else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f),
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        }
+                                    } else if (!canEdit) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = blueSoftBg,
+                                            modifier = Modifier.padding(end = 6.dp)
+                                        ) {
+                                            Text(
+                                                text = "View Only",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = switcherAccent,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Spacer(modifier = Modifier.width(8.dp))
                                     }
                                 }
 
@@ -615,78 +800,6 @@ fun PublicHolidaySpecialLeaveSection(
                                         .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
                                         .background(switcherAccent)
                                 )
-                            }
-                        }
-
-                        // A4 Portrait PDF & Lock/Unlock Actions Row
-                        if (summary != null) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        AppHaptics.trigger(context)
-                                        PdfGeneratorService.generateAndOpenPublicHolidaySpecialLeavePdf(context, summary)
-                                    },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = navyPrimary,
-                                        contentColor = Color.White
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1.2f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PictureAsPdf,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("View A4 PDF", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-
-                                val isLocked = isRecordLockedState
-                                val lockBorderColor = if (isLocked) orangeAccent else MaterialTheme.colorScheme.outline
-                                val lockContentColor = if (isLocked) orangeAccent else MaterialTheme.colorScheme.onSurface
-
-                                OutlinedButton(
-                                    onClick = {
-                                        AppHaptics.trigger(context)
-                                        val member = selectedMember ?: return@OutlinedButton
-                                        if (isLocked) {
-                                            isRecordLockedState = false
-                                            PublicHolidayLeaveStore.setRecordLocked(
-                                                context,
-                                                selectedYearKey,
-                                                member.id,
-                                                false
-                                            )
-                                            storeVersion++
-                                            Toast.makeText(context, "Record Unlocked 🔓", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            showLockConfirmDialog = true
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, lockBorderColor),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isLocked) Icons.Default.LockOpen else Icons.Default.Lock,
-                                        contentDescription = if (isLocked) "Unlock Record" else "Lock Record",
-                                        tint = lockContentColor,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = if (isLocked) "Unlock 🔓" else "Lock Record 🔒",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = lockContentColor
-                                    )
-                                }
                             }
                         }
                     }
@@ -739,40 +852,153 @@ fun PublicHolidaySpecialLeaveSection(
             }
         }
 
-        // 3. Compact Section Filter Bar
+        // 3. HL2 Pill Tabs + Round PDF, Lock & Add Icon Buttons
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                HolidaySectionFilter.entries.forEach { filter ->
-                    val selected = activeFilter == filter
+                val phCount = summary?.holidays?.size ?: 0
+                val slTotal = summary?.totalSpecialLeaves ?: 10
+                val isPhSelected = activeFilter == HolidaySectionFilter.PUBLIC_HOLIDAYS
+                val isSlSelected = activeFilter == HolidaySectionFilter.SPECIAL_LEAVE
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            AppHaptics.trigger(context)
+                            activeFilter = HolidaySectionFilter.PUBLIC_HOLIDAYS
+                        },
+                    shape = RoundedCornerShape(50),
+                    color = if (isPhSelected) (if (isDark) Color(0xFF1565C0) else Color(0xFF0B2545)) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPhSelected) Color.Transparent else cardBorder
+                    )
+                ) {
+                    Text(
+                        text = "Holidays ($phCount)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isPhSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp)
+                    )
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            AppHaptics.trigger(context)
+                            activeFilter = HolidaySectionFilter.SPECIAL_LEAVE
+                        },
+                    shape = RoundedCornerShape(50),
+                    color = if (isSlSelected) (if (isDark) Color(0xFFD97706) else Color(0xFFEA580C)) else MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSlSelected) Color.Transparent else cardBorder
+                    )
+                ) {
+                    Text(
+                        text = "Special ($slTotal)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSlSelected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp)
+                    )
+                }
+
+                if (summary != null) {
                     Surface(
                         modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(36.dp)
+                            .clip(CircleShape)
                             .clickable {
                                 AppHaptics.trigger(context)
-                                activeFilter = filter
+                                PdfGeneratorService.generateAndOpenPublicHolidaySpecialLeavePdf(context, summary)
                             },
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (selected) navyPrimary else MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (selected) navyPrimary else cardBorder
-                        )
+                        shape = CircleShape,
+                        color = greenBg,
+                        border = BorderStroke(1.dp, greenFg.copy(alpha = 0.25f))
                     ) {
-                        Box(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.PictureAsPdf,
+                                contentDescription = "View A4 PDF",
+                                tint = greenFg,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    if (canEdit) {
+                        val isLocked = isRecordLockedState
+                        Surface(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    val member = selectedMember ?: return@clickable
+                                    if (isLocked) {
+                                        isRecordLockedState = false
+                                        PublicHolidayLeaveStore.setRecordLocked(
+                                            context,
+                                            selectedYearKey,
+                                            member.id,
+                                            false
+                                        )
+                                        storeVersion++
+                                        Toast.makeText(context, "Record Unlocked 🔓", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        showLockConfirmDialog = true
+                                    }
+                                },
+                            shape = CircleShape,
+                            color = if (isLocked) orangeSoftBg else MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, if (isLocked) orangeAccent.copy(alpha = 0.45f) else cardBorder)
                         ) {
-                            Text(
-                                text = filter.label,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                    contentDescription = if (isLocked) "Unlock Record" else "Lock Record",
+                                    tint = if (isLocked) orangeAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (canEdit && !isRecordLockedState && activeFilter == HolidaySectionFilter.PUBLIC_HOLIDAYS) {
+                    Surface(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                AppHaptics.trigger(context)
+                                editingHoliday = null
+                                showHolidayDialog = true
+                            },
+                        shape = CircleShape,
+                        color = Color(0xFFEA580C)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add Holiday",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -780,70 +1006,8 @@ fun PublicHolidaySpecialLeaveSection(
             }
         }
 
-        // 4. PUBLIC HOLIDAY MANAGEMENT SECTION
+        // 4. PUBLIC HOLIDAY MANAGEMENT SECTION (HL2 Minimal Clean Rows)
         if (activeFilter == HolidaySectionFilter.PUBLIC_HOLIDAYS) {
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, cardBorder)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "1. Public Holidays ($selectedYearKey)",
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "सार्वजनिक सुट्टी आणि बदली रजा घेतलेली तारीख",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (isAdmin && !isRecordLockedState) {
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable {
-                                        AppHaptics.trigger(context)
-                                        editingHoliday = null
-                                        showHolidayDialog = true
-                                    },
-                                shape = RoundedCornerShape(50),
-                                color = orangeButtonBg
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Add,
-                                        contentDescription = "Add Holiday",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                    Text(
-                                        text = "Add Holiday",
-                                        color = Color.White,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             val holidays = summary?.holidays.orEmpty()
             if (holidays.isEmpty()) {
@@ -867,7 +1031,7 @@ fun PublicHolidaySpecialLeaveSection(
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            if (isAdmin && !isRecordLockedState) {
+                            if (canEdit && !isRecordLockedState) {
                                 OutlinedButton(
                                     onClick = {
                                         AppHaptics.trigger(context)
@@ -904,206 +1068,200 @@ fun PublicHolidaySpecialLeaveSection(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(14.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, cardBorder),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                        border = BorderStroke(
+                            1.dp,
+                            if (entry.isAvailed) greenFg.copy(alpha = 0.25f) else cardBorder
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
                     ) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(if (entry.isAvailed) Color(0xFF16A34A) else Color(0xFFF59E0B))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
+                                Text(
+                                    text = holiday.name,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Row(
-                                    modifier = Modifier.weight(1f),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = navyPrimary
-                                    ) {
-                                        Text(
-                                            text = String.format(Locale.US, "%02d", idx + 1),
-                                            color = Color.White,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = holiday.name,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = "${holiday.date} • ${holiday.resolvedCombinedDay()}",
-                                                fontSize = 11.5.sp,
-                                                color = if (isDark) Color(0xFF90CAF9) else navyPrimary,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                            val isPhSynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
-                                            Icon(
-                                                imageVector = if (isPhSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
-                                                contentDescription = if (isPhSynced) "Cloud Synced" else "Pending Sync",
-                                                tint = if (isPhSynced) greenFg else orangeAccent,
-                                                modifier = Modifier.size(15.dp)
-                                            )
-                                        }
-                                    }
+                                    Text(
+                                        text = "${holiday.date} • ${holiday.resolvedCombinedDay()}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val isPhSynced = syncStatus.pendingHolidayLeavesCount == 0 && !syncStatus.isSyncing
+                                    Icon(
+                                        imageVector = if (isPhSynced) Icons.Default.CloudDone else Icons.Default.CloudUpload,
+                                        contentDescription = if (isPhSynced) "Cloud Synced" else "Pending Sync",
+                                        tint = if (isPhSynced) greenFg else orangeAccent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
                                 }
-
-                                if (isAdmin && !isRecordLockedState) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                AppHaptics.trigger(context)
-                                                editingHoliday = holiday
-                                                showHolidayDialog = true
-                                            },
-                                            modifier = Modifier.size(30.dp)
+                                if (canEdit && !isRecordLockedState) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    AppHaptics.trigger(context)
+                                                    editingHoliday = holiday
+                                                    showHolidayDialog = true
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Edit,
                                                 contentDescription = "Edit Holiday",
-                                                tint = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0288D1),
-                                                modifier = Modifier.size(17.dp)
+                                                tint = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0284C7),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = "Edit",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isDark) Color(0xFF4FC3F7) else Color(0xFF0284C7)
                                             )
                                         }
-                                        IconButton(
-                                            onClick = {
-                                                AppHaptics.trigger(context)
-                                                deletingHoliday = holiday
-                                            },
-                                            modifier = Modifier.size(30.dp)
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    AppHaptics.trigger(context)
+                                                    deletingHoliday = holiday
+                                                }
+                                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
                                                 contentDescription = "Delete Holiday",
                                                 tint = MaterialTheme.colorScheme.error,
-                                                modifier = Modifier.size(17.dp)
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = "Delete",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.error
                                             )
                                         }
                                     }
                                 }
                             }
 
-                            HorizontalDivider(color = cardBorder.copy(alpha = 0.7f))
+                            Spacer(modifier = Modifier.width(8.dp))
 
-                            // Per-Staff Availed Date Picker Row
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable(enabled = isAdmin && selectedMember != null && !isRecordLockedState) {
-                                        AppHaptics.trigger(context)
-                                        val member = selectedMember ?: return@clickable
-                                        val seedDate = entry.availedDate.ifBlank { holiday.date }
-                                        openCalendarPicker(seedDate) { pickedDate ->
-                                            val result = PublicHolidayLeaveStore.setHolidayAvailedDate(
-                                                context = context,
-                                                yearKey = selectedYearKey,
-                                                employeeId = member.id,
-                                                holidayId = holiday.id,
-                                                rawDate = pickedDate
-                                            )
-                                            result.onSuccess {
-                                                duplicateBannerMessage = null
-                                                storeVersion++
-                                                Toast.makeText(
-                                                    context,
-                                                    "Public Holiday Leave Saved: $pickedDate",
-                                                    Toast.LENGTH_SHORT
-                                                ).show()
-                                            }.onFailure { err ->
-                                                duplicateBannerMessage = err.message
-                                                Toast.makeText(context, err.message ?: "Error", Toast.LENGTH_LONG).show()
-                                            }
-                                        }
-                                    },
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (entry.isAvailed) greenBg else orangeSoftBg,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (entry.isAvailed) greenFg.copy(alpha = 0.35f) else orangeAccent.copy(alpha = 0.3f)
-                                )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Row(
+                                Surface(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Row(
-                                        modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (entry.isAvailed) Icons.Default.EventAvailable else Icons.Default.CalendarMonth,
-                                            contentDescription = null,
-                                            tint = if (entry.isAvailed) greenFg else orangeAccent,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Column {
-                                            Text(
-                                                text = "Leave Availed Date (बदली रजा तारीख)",
-                                                fontSize = 10.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            if (entry.isAvailed) {
-                                                Text(
-                                                    text = "${entry.availedDate} • ${entry.availedDayMarathi}",
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = greenFg
-                                                )
-                                            } else {
-                                                Text(
-                                                    text = "रजा घेतलेली नाही • तारीख निवडण्यासाठी टॅप करा",
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = orangeAccent
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    if (entry.isAvailed && isAdmin && selectedMember != null && !isRecordLockedState) {
-                                        IconButton(
-                                            onClick = {
-                                                AppHaptics.trigger(context)
-                                                PublicHolidayLeaveStore.clearHolidayAvailedDate(
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable(enabled = canEdit && selectedMember != null && !isRecordLockedState) {
+                                            AppHaptics.trigger(context)
+                                            val member = selectedMember ?: return@clickable
+                                            val seedDate = entry.availedDate.ifBlank { holiday.date }
+                                            openCalendarPicker(seedDate) { pickedDate ->
+                                                val result = PublicHolidayLeaveStore.setHolidayAvailedDate(
                                                     context = context,
                                                     yearKey = selectedYearKey,
-                                                    employeeId = selectedMember.id,
-                                                    holidayId = holiday.id
+                                                    employeeId = member.id,
+                                                    holidayId = holiday.id,
+                                                    rawDate = pickedDate
                                                 )
-                                                duplicateBannerMessage = null
-                                                storeVersion++
+                                                result.onSuccess {
+                                                    duplicateBannerMessage = null
+                                                    storeVersion++
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Public Holiday Leave Saved: $pickedDate",
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }.onFailure { err ->
+                                                    duplicateBannerMessage = err.message
+                                                    Toast.makeText(context, err.message ?: "Error", Toast.LENGTH_LONG).show()
+                                                }
+                                            }
+                                        },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (entry.isAvailed) greenBg else orangeSoftBg
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                        horizontalAlignment = Alignment.End
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                entry.isAvailed -> "✓ ${entry.availedDate}"
+                                                canEdit && !isRecordLockedState -> "+ Pick Date"
+                                                else -> "Pending"
                                             },
-                                            modifier = Modifier.size(26.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Clear Availed Date",
-                                                tint = greenFg,
-                                                modifier = Modifier.size(15.dp)
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (entry.isAvailed) greenFg else orangeAccent,
+                                            maxLines = 1
+                                        )
+                                        if (entry.isAvailed && entry.availedDayMarathi.isNotBlank()) {
+                                            Text(
+                                                text = entry.availedDayMarathi,
+                                                fontSize = 9.5.sp,
+                                                color = greenFg.copy(alpha = 0.85f),
+                                                maxLines = 1
                                             )
                                         }
+                                    }
+                                }
+
+                                if (entry.isAvailed && canEdit && selectedMember != null && !isRecordLockedState) {
+                                    IconButton(
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            PublicHolidayLeaveStore.clearHolidayAvailedDate(
+                                                context = context,
+                                                yearKey = selectedYearKey,
+                                                employeeId = selectedMember.id,
+                                                holidayId = holiday.id
+                                            )
+                                            duplicateBannerMessage = null
+                                            storeVersion++
+                                        },
+                                        modifier = Modifier.size(24.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "Clear Availed Date",
+                                            tint = greenFg,
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     }
                                 }
                             }
@@ -1184,7 +1342,7 @@ fun PublicHolidaySpecialLeaveSection(
             ) { _, slot ->
                 SpecialLeaveSlotRow(
                     slot = slot,
-                    isAdmin = isAdmin,
+                    isAdmin = canEdit,
                     isLocked = isRecordLockedState,
                     navyPrimary = navyPrimary,
                     orangeAccent = orangeAccent,
@@ -1232,9 +1390,10 @@ fun PublicHolidaySpecialLeaveSection(
             }
         }
     }
+    }
 
     // Lock Record Confirmation Dialog
-    if (showLockConfirmDialog && selectedMember != null) {
+    if (canEdit && showLockConfirmDialog && selectedMember != null) {
         AlertDialog(
             onDismissRequest = { showLockConfirmDialog = false },
             title = {
@@ -1348,42 +1507,6 @@ fun PublicHolidaySpecialLeaveSection(
 }
 
 @Composable
-private fun CompactKpiBox(
-    label: String,
-    value: String,
-    bgColor: Color,
-    fgColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
-        color = bgColor
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = value,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = fgColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
 private fun SpecialLeaveSlotRow(
     slot: SpecialLeaveSlot,
     isAdmin: Boolean,
@@ -1470,7 +1593,11 @@ private fun SpecialLeaveSlotRow(
                         )
                     } else {
                         Text(
-                            text = "उपलब्ध • तारीख निवडण्यासाठी टॅप करा",
+                            text = if (isAdmin && !isLocked) {
+                                "उपलब्ध • तारीख निवडण्यासाठी टॅप करा"
+                            } else {
+                                "उपलब्ध (Available)"
+                            },
                             fontSize = 11.sp,
                             color = greenFg,
                             fontWeight = FontWeight.Medium
@@ -1483,18 +1610,33 @@ private fun SpecialLeaveSlotRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = if (slot.isAvailed) orangeSoftBg else greenBg
-                ) {
-                    Icon(
-                        imageVector = if (slot.isAvailed) Icons.Default.Edit else Icons.Default.CalendarMonth,
-                        contentDescription = if (slot.isAvailed) "Edit Date" else "Select Date",
-                        tint = if (slot.isAvailed) orangeAccent else greenFg,
-                        modifier = Modifier
-                            .padding(6.dp)
-                            .size(16.dp)
-                    )
+                if (isAdmin && !isLocked) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (slot.isAvailed) orangeSoftBg else greenBg
+                    ) {
+                        Icon(
+                            imageVector = if (slot.isAvailed) Icons.Default.Edit else Icons.Default.CalendarMonth,
+                            contentDescription = if (slot.isAvailed) "Edit Date" else "Select Date",
+                            tint = if (slot.isAvailed) orangeAccent else greenFg,
+                            modifier = Modifier
+                                .padding(6.dp)
+                                .size(16.dp)
+                        )
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (slot.isAvailed) orangeSoftBg else greenBg
+                    ) {
+                        Text(
+                            text = if (slot.isAvailed) "Availed" else "Available",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (slot.isAvailed) orangeAccent else greenFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 if (slot.isAvailed && isAdmin && !isLocked) {
                     IconButton(

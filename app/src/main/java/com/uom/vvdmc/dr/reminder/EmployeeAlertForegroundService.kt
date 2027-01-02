@@ -13,16 +13,13 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.uom.vvdmc.dr.MainActivity
 import com.uom.vvdmc.dr.R
-import com.uom.vvdmc.dr.data.FirestoreSyncManager
 import com.uom.vvdmc.dr.security.RoleAccessController
 
 class EmployeeAlertForegroundService : Service() {
@@ -32,28 +29,20 @@ class EmployeeAlertForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val appContext = applicationContext
         RoleAccessController.sanitizeSession(appContext)
-
-        if (!promoteToForeground()) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        if (!RoleAccessController.isEmployeeSession(appContext)) {
-            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        FirestoreSyncManager.startSync(appContext)
-        AllowanceNotificationHelper.notifyActiveEmployeeForPendingAlerts(appContext)
-        return START_STICKY
+        // Satisfy startForegroundService contract if revived by an older sticky restart, then immediately dismiss and stop.
+        promoteToForeground()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        val manager = appContext.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager
+        manager?.cancel(SERVICE_NOTIFICATION_ID)
+        manager?.deleteNotificationChannel(CHANNEL_ID)
+        stopSelf()
+        return START_NOT_STICKY
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val appContext = applicationContext
         RoleAccessController.sanitizeSession(appContext)
         if (RoleAccessController.isEmployeeSession(appContext)) {
-            EmployeeAlertServiceController.scheduleRestartAlarm(appContext, delayMs = 1500L)
             AllowanceAlertWorkScheduler.ensureScheduled(appContext, triggerImmediateCheck = true)
         }
         super.onTaskRemoved(rootIntent)
@@ -83,8 +72,8 @@ class EmployeeAlertForegroundService : Service() {
 
     companion object {
         private const val TAG = "EmpAlertFgService"
-        private const val CHANNEL_ID = "employee_live_alert_service_v1"
-        private const val SERVICE_NOTIFICATION_ID = 4101
+        internal const val CHANNEL_ID = "employee_live_alert_service_v1"
+        internal const val SERVICE_NOTIFICATION_ID = 4101
 
         fun ensureServiceChannel(context: Context) {
             val manager = context.getSystemService(NOTIFICATION_SERVICE) as NotificationManager
@@ -134,24 +123,16 @@ class EmployeeAlertForegroundService : Service() {
 }
 
 object EmployeeAlertServiceController {
-    private const val TAG = "EmpAlertServiceCtrl"
     const val ACTION_RESTART_EMPLOYEE_ALERT_SERVICE =
         "com.uom.vvdmc.dr.ACTION_RESTART_EMPLOYEE_ALERT_SERVICE"
     private const val RESTART_REQUEST_CODE = 3101
 
+    /**
+     * Persistent foreground notification ("भत्ता सूचना सेवा सुरू आहे") is disabled.
+     * Background allowance alerts are handled silently by AllowanceAlertWorkScheduler (WorkManager).
+     */
     fun startIfEmployee(context: Context) {
-        val appContext = context.applicationContext
-        RoleAccessController.sanitizeSession(appContext)
-        if (!RoleAccessController.isEmployeeSession(appContext)) {
-            stop(appContext)
-            return
-        }
-        val intent = Intent(appContext, EmployeeAlertForegroundService::class.java)
-        try {
-            ContextCompat.startForegroundService(appContext, intent)
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to start EmployeeAlertForegroundService from current state", e)
-        }
+        stop(context.applicationContext)
     }
 
     fun stop(context: Context) {
@@ -162,19 +143,18 @@ object EmployeeAlertServiceController {
         } catch (_: Exception) {
             // Ignore if service is not running
         }
+        try {
+            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.cancel(EmployeeAlertForegroundService.SERVICE_NOTIFICATION_ID)
+            manager?.deleteNotificationChannel(EmployeeAlertForegroundService.CHANNEL_ID)
+        } catch (_: Exception) {
+            // Ignore notification cleanup errors
+        }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun scheduleRestartAlarm(context: Context, delayMs: Long = 1500L) {
-        val appContext = context.applicationContext
-        if (!RoleAccessController.isEmployeeSession(appContext)) return
-        val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val pendingIntent = restartPendingIntent(appContext)
-        val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(500L)
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            triggerAt,
-            pendingIntent
-        )
+        cancelRestartAlarm(context.applicationContext)
     }
 
     fun cancelRestartAlarm(context: Context) {

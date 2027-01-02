@@ -144,6 +144,7 @@ fun StaffMasterScreen(
 ) {
     val context = LocalContext.current
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    PagerSwipeHaptics(pagerState)
     val coroutineScope = rememberCoroutineScope()
 
     val isDark = isAppDarkTheme()

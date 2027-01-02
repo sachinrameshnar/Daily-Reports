@@ -895,6 +895,7 @@ private fun ReportItemCard(
                             isDark = isDark,
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                DailyReminderHelper.markShiftWaSent(context, report.date, shiftNumber)
                                 val msg = ShiftWhatsAppFormatter.buildMessage(
                                     shiftTime = shiftTime,
                                     staffList = staffList,

@@ -236,6 +236,7 @@ fun AllowanceScreen(
         initialPage = 0,
         pageCount = { if (normalizedLockedEmployee != null) 1 else employeeOptions.size }
     )
+    PagerSwipeHaptics(empPagerState)
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(employeeOptions.size, normalizedLockedEmployee) {
@@ -423,6 +424,7 @@ fun AllowanceScreen(
     val countUnit = "Bills"
 
     val heroPagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+    PagerSwipeHaptics(heroPagerState)
 
     val selectedYear = selectedMonthOption.year
     val yearMonthOptions = remember(reportMonthOptions, selectedYear) {

@@ -6,12 +6,25 @@ import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 enum class HapticIntensity(
     val key: String,
@@ -112,5 +125,45 @@ object AppHaptics {
 class AppComposeHapticFeedback(private val context: Context) : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
         AppHaptics.trigger(context)
+    }
+}
+
+/**
+ * Triggers haptic feedback when the user physically swipes a [PagerState] to a different page.
+ * Ignores initial composition and programmatic [PagerState.animateScrollToPage] / [PagerState.scrollToPage] calls
+ * so tab/button taps that already invoke [AppHaptics.trigger] do not double-vibrate.
+ */
+@Composable
+fun PagerSwipeHaptics(pagerState: PagerState) {
+    val context = LocalContext.current
+    var sawUserDrag by remember(pagerState) { mutableStateOf(false) }
+
+    LaunchedEffect(pagerState) {
+        launch {
+            pagerState.interactionSource.interactions.collect { interaction ->
+                if (interaction is DragInteraction.Start) {
+                    sawUserDrag = true
+                }
+            }
+        }
+        launch {
+            snapshotFlow { pagerState.currentPage }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    if (sawUserDrag) {
+                        AppHaptics.trigger(context)
+                    }
+                }
+        }
+        launch {
+            snapshotFlow { pagerState.isScrollInProgress }
+                .distinctUntilChanged()
+                .collect { isScrolling ->
+                    if (!isScrolling) {
+                        sawUserDrag = false
+                    }
+                }
+        }
     }
 }

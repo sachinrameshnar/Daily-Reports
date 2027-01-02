@@ -31,13 +31,16 @@ import com.uom.vvdmc.dr.ui.theme.isAppDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,10 +53,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.Description
@@ -78,6 +84,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -119,6 +126,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.view.WindowCompat
@@ -141,6 +150,7 @@ import com.uom.vvdmc.dr.ui.EmployeeDutySummaryScreen
 import com.uom.vvdmc.dr.ui.EmployeeProfileScreen
 import com.uom.vvdmc.dr.ui.FlavorScreenGateway
 import com.uom.vvdmc.dr.ui.PdfBillsScreen
+import com.uom.vvdmc.dr.ui.PublicHolidaySpecialLeaveSection
 import com.uom.vvdmc.dr.ui.ReportsListScreen
 import com.uom.vvdmc.dr.ui.SplashScreen
 import com.uom.vvdmc.dr.widget.AllowanceWidgetUpdater
@@ -594,7 +604,8 @@ fun DailyReportsApp(
             AppDestinations.ALL_RECORDS,
             AppDestinations.DUTY_SUMMARY,
             AppDestinations.ALLOWANCE,
-            AppDestinations.PDF_BILLS
+            AppDestinations.PDF_BILLS,
+            AppDestinations.HOLIDAY_LEAVE
         )
     } else {
         listOf(
@@ -846,627 +857,524 @@ fun DailyReportsApp(
         gesturesEnabled = drawerState.isOpen ||
             (currentDestination != AppDestinations.PDF_BILLS && currentDestination != AppDestinations.ALLOWANCE),
         drawerContent = {
+            val m2DrawerBg = if (effectiveDarkTheme) MaterialTheme.colorScheme.background else Color(0xFFF2F6FC)
+            val m2CardBg = MaterialTheme.colorScheme.surface
+            val m2CardBorder = if (effectiveDarkTheme) {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            } else {
+                Color(0xFFE1E8F2)
+            }
+            val m2Divider = if (effectiveDarkTheme) {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+            } else {
+                Color(0xFFF1F5F9)
+            }
+            val m2StripColor = if (isEmployeeMode && loggedInEmployee?.isActive == false) {
+                if (effectiveDarkTheme) Color(0xFFF59E0B) else Color(0xFFD97706)
+            } else {
+                if (effectiveDarkTheme) Color(0xFF22C55E) else Color(0xFF16A34A)
+            }
+            val m2Blue = if (effectiveDarkTheme) Color(0xFF64B5F6) else Color(0xFF1565C0)
+            val m2Sky = if (effectiveDarkTheme) Color(0xFF38BDF8) else Color(0xFF0284C7)
+            val m2Green = if (effectiveDarkTheme) Color(0xFF4ADE80) else Color(0xFF16A34A)
+            val m2Orange = if (effectiveDarkTheme) Color(0xFFFB923C) else Color(0xFFEA580C)
+            val m2Purple = if (effectiveDarkTheme) Color(0xFFB388FF) else Color(0xFF5E35B1)
+            val m2Teal = if (effectiveDarkTheme) Color(0xFF80CBC4) else Color(0xFF00796B)
+            val m2LogoutBg = if (effectiveDarkTheme) Color(0xFF3A1A1C) else Color(0xFFFCE8E8)
+            val m2LogoutText = if (effectiveDarkTheme) Color(0xFFF87171) else Color(0xFFB91C1C)
+
             ModalDrawerSheet(
-                drawerContainerColor = MaterialTheme.colorScheme.surface,
+                drawerContainerColor = m2DrawerBg,
+                drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
                 windowInsets = WindowInsets(0)
             ) {
-                // Soft Ice-Blue Drawer Header with App Logo + Clickable White Profile Card (matching reference design)
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(drawerHeaderBg)
+                        .fillMaxSize()
                         .statusBarsPadding()
-                        .padding(horizontal = 18.dp, vertical = 18.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            modifier = Modifier.size(54.dp),
-                            shape = CircleShape,
-                            color = Color.White,
-                            shadowElevation = 3.dp
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.college_logo),
-                                contentDescription = "University of Mumbai Logo",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(7.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Daily Reports",
-                                color = drawerTitleText,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = "University of Mumbai • VVDMC",
-                                color = drawerMutedText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Clickable White Profile Card inside Header
-                    Surface(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable {
-                                AppHaptics.trigger(context)
-                                activeMenuSection = MenuSection.PROFILE
-                                coroutineScope.launch { drawerState.close() }
-                            },
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(
-                            1.dp,
-                            if (activeMenuSection == MenuSection.PROFILE) {
-                                navSelectedColor
-                            } else {
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-                            }
-                        ),
-                        shadowElevation = 2.dp
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Brand Row
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                modifier = Modifier.size(40.dp),
-                                shape = CircleShape,
-                                color = navSelectedColor.copy(alpha = 0.14f)
+                                modifier = Modifier.size(42.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White,
+                                border = BorderStroke(1.dp, m2CardBorder),
+                                shadowElevation = 2.dp
                             ) {
-                                if (isEmployeeMode && empDrawerPhoto != null) {
-                                    Image(
-                                        bitmap = empDrawerPhoto!!,
-                                        contentDescription = loggedInEmployee?.fullName ?: "Employee",
-                                        contentScale = ContentScale.Crop,
-                                        alignment = Alignment.TopCenter,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape)
-                                    )
-                                } else {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (isEmployeeMode) {
-                                                Icons.Default.Person
-                                            } else {
-                                                Icons.Default.AdminPanelSettings
-                                            },
-                                            contentDescription = null,
-                                            tint = navSelectedColor,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
+                                Image(
+                                    painter = painterResource(id = R.drawable.college_logo),
+                                    contentDescription = "University of Mumbai Logo",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(5.dp)
+                                )
                             }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
+                            Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = if (isEmployeeMode && loggedInEmployee != null) {
-                                        com.uom.vvdmc.dr.data.EmployeeNameMapper.toEnglishDisplayName(loggedInEmployee.fullName)
-                                    } else {
-                                        "Administrator"
-                                    },
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    text = "Daily Reports",
+                                    color = drawerTitleText,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (isEmployeeMode) {
-                                        "VVDMC Security Staff"
-                                    } else {
-                                        "Admin Portal"
-                                    },
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = "UoM • VVDMC Security",
+                                    color = drawerMutedText,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = "Open Profile & Preferences",
-                                tint = navSelectedColor,
-                                modifier = Modifier.size(20.dp)
-                            )
                         }
-                    }
-                }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 10.dp)
-                ) {
-                    if (isEmployeeMode) {
-                        Text(
-                            text = "APP NAVIGATION & ACTIONS",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            color = navSelectedColor,
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-                        )
-
-                        visibleDestinations.forEach { item ->
-                            val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        text = item.label,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                selected = isSelected,
-                                onClick = {
+                        // M2 Left-Strip Clickable Profile Card
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable {
                                     AppHaptics.trigger(context)
-                                    activeMenuSection = MenuSection.NONE
-                                    currentDestination = item
+                                    activeMenuSection = MenuSection.PROFILE
                                     coroutineScope.launch { drawerState.close() }
                                 },
-                                icon = {
+                            shape = RoundedCornerShape(16.dp),
+                            color = m2CardBg,
+                            border = BorderStroke(
+                                if (activeMenuSection == MenuSection.PROFILE) 1.4.dp else 1.dp,
+                                if (activeMenuSection == MenuSection.PROFILE) navSelectedColor else m2CardBorder
+                            ),
+                            shadowElevation = 1.5.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(6.dp)
+                                        .fillMaxHeight()
+                                        .background(m2StripColor)
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(40.dp),
+                                        shape = CircleShape,
+                                        color = navSelectedColor.copy(alpha = 0.14f)
+                                    ) {
+                                        if (isEmployeeMode && empDrawerPhoto != null) {
+                                            Image(
+                                                bitmap = empDrawerPhoto!!,
+                                                contentDescription = loggedInEmployee?.fullName ?: "Employee",
+                                                contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .clip(CircleShape)
+                                            )
+                                        } else {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (isEmployeeMode) {
+                                                        Icons.Default.Person
+                                                    } else {
+                                                        Icons.Default.AdminPanelSettings
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = navSelectedColor,
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isEmployeeMode && loggedInEmployee != null) {
+                                                com.uom.vvdmc.dr.data.EmployeeNameMapper.toEnglishDisplayName(loggedInEmployee.fullName)
+                                            } else {
+                                                "Administrator"
+                                            },
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 14.sp,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (isEmployeeMode) {
+                                                "Profile & Settings • Staff"
+                                            } else {
+                                                "Profile & Settings"
+                                            },
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = navSelectedColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
-                                        painter = painterResource(item.icon),
-                                        contentDescription = item.label,
-                                        tint = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp)
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = "Open Profile & Settings",
+                                        tint = navSelectedColor,
+                                        modifier = Modifier.size(19.dp)
                                     )
-                                },
-                                colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = Color.Transparent,
-                                    selectedTextColor = navSelectedColor
-                                ),
-                                modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                            )
+                                }
+                            }
                         }
 
-                        NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    text = "Cache Cleaner",
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            selected = false,
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                coroutineScope.launch { drawerState.close() }
-                                showCacheCleanerDialog = true
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.CleaningServices,
-                                    contentDescription = "Cache Cleaner",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
+                        if (isEmployeeMode) {
+                            Text(
+                                text = "QUICK ACCESS",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.7.sp,
+                                color = drawerMutedText,
+                                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                            )
 
-                        NavigationDrawerItem(
-                            label = {
+                            val empTileColors = listOf(m2Blue, m2Sky, m2Green, m2Orange, m2Purple, m2Teal)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                visibleDestinations.chunked(2).forEachIndexed { rowIdx, pair ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        pair.forEachIndexed { colIdx, item ->
+                                            val tileAccent = empTileColors[(rowIdx * 2 + colIdx) % empTileColors.size]
+                                            val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
+                                            M2DrawerQuickTile(
+                                                label = item.label,
+                                                iconRes = item.icon,
+                                                accentColor = tileAccent,
+                                                selected = isSelected,
+                                                cardBg = m2CardBg,
+                                                cardBorder = m2CardBorder,
+                                                onClick = {
+                                                    AppHaptics.trigger(context)
+                                                    activeMenuSection = MenuSection.NONE
+                                                    currentDestination = item
+                                                    coroutineScope.launch { drawerState.close() }
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (pair.size == 1) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Employee Actions Card
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = m2CardBg,
+                                border = BorderStroke(1.dp, m2CardBorder)
+                            ) {
                                 Column {
-                                    Text(
-                                        text = "Live Paid Notification",
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Text(
-                                        text = if (isBatteryUnrestricted) {
+                                    M2DrawerRow(
+                                        label = "Live Paid Notification",
+                                        subtitle = if (isBatteryUnrestricted) {
                                             "Active (Unrestricted Battery)"
                                         } else {
                                             "Tap to allow background run"
                                         },
-                                        fontSize = 11.5.sp,
-                                        color = if (isBatteryUnrestricted) {
-                                            Color(0xFF2E7D32)
+                                        subtitleColor = if (isBatteryUnrestricted) {
+                                            if (effectiveDarkTheme) Color(0xFF4ADE80) else Color(0xFF15803D)
                                         } else {
-                                            Color(0xFFE65100)
+                                            if (effectiveDarkTheme) Color(0xFFFB923C) else Color(0xFFE65100)
+                                        },
+                                        icon = Icons.Default.NotificationsActive,
+                                        tint = if (isBatteryUnrestricted) {
+                                            if (effectiveDarkTheme) Color(0xFF4ADE80) else Color(0xFF2E7D32)
+                                        } else {
+                                            if (effectiveDarkTheme) Color(0xFFFB923C) else Color(0xFFE65100)
+                                        },
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            coroutineScope.launch { drawerState.close() }
+                                            openBatteryOptimizationSettings()
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        color = m2Divider
+                                    )
+                                    M2DrawerRow(
+                                        label = "Cache Cleaner",
+                                        icon = Icons.Default.CleaningServices,
+                                        tint = m2Teal,
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            coroutineScope.launch { drawerState.close() }
+                                            showCacheCleanerDialog = true
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        color = m2Divider
+                                    )
+                                    M2DrawerRow(
+                                        label = "App Update Check",
+                                        icon = Icons.Default.SystemUpdate,
+                                        tint = m2Teal,
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            coroutineScope.launch { drawerState.close() }
+                                            preloadedPushedUpdate = null
+                                            activePushedAt = 0L
+                                            showUpdateDialog = true
                                         }
                                     )
                                 }
-                            },
-                            selected = false,
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                coroutineScope.launch { drawerState.close() }
-                                openBatteryOptimizationSettings()
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.NotificationsActive,
-                                    contentDescription = "Live Paid Notification",
-                                    tint = if (isBatteryUnrestricted) {
-                                        Color(0xFF2E7D32)
-                                    } else {
-                                        Color(0xFFE65100)
+                            }
+                        } else {
+                            // Admin Mode: 2x2 Quick Access Grid
+                            Text(
+                                text = "QUICK ACCESS",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.7.sp,
+                                color = drawerMutedText,
+                                modifier = Modifier.padding(start = 2.dp, top = 2.dp)
+                            )
+
+                            val quickPairs = listOf(
+                                listOf(
+                                    AppDestinations.DAILY_ENTRY to m2Blue,
+                                    AppDestinations.ALL_RECORDS to m2Sky
+                                ),
+                                listOf(
+                                    AppDestinations.ALLOWANCE to m2Green,
+                                    AppDestinations.PDF_BILLS to m2Orange
+                                )
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                quickPairs.forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowItems.forEach { (item, tileAccent) ->
+                                            val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
+                                            M2DrawerQuickTile(
+                                                label = item.label,
+                                                iconRes = item.icon,
+                                                accentColor = tileAccent,
+                                                selected = isSelected,
+                                                cardBg = m2CardBg,
+                                                cardBorder = m2CardBorder,
+                                                onClick = {
+                                                    AppHaptics.trigger(context)
+                                                    activeMenuSection = MenuSection.NONE
+                                                    currentDestination = item
+                                                    coroutineScope.launch { drawerState.close() }
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
-                                )
-                            },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-
-                        NavigationDrawerItem(
-                            label = {
-                                Text(
-                                    text = "App Update Check",
-                                    fontWeight = FontWeight.Medium
-                                )
-                            },
-                            selected = false,
-                            onClick = {
-                                AppHaptics.trigger(context)
-                                coroutineScope.launch { drawerState.close() }
-                                preloadedPushedUpdate = null
-                                activePushedAt = 0L
-                                showUpdateDialog = true
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.SystemUpdate,
-                                    contentDescription = "App Update Check",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                        )
-                    } else {
-                        var expandedCategoriesKey by rememberSaveable {
-                            mutableStateOf(AdminMenuCategory.REPORTS_BILLING.name)
-                        }
-                        val expandedCategories = remember(expandedCategoriesKey) {
-                            expandedCategoriesKey.split(",")
-                                .mapNotNull { name ->
-                                    AdminMenuCategory.entries.firstOrNull { it.name == name }
-                                }
-                                .toSet()
-                        }
-                        val toggleCategory: (AdminMenuCategory) -> Unit = { category ->
-                            AppHaptics.trigger(context)
-                            val updated = if (category in expandedCategories) {
-                                expandedCategories - category
-                            } else {
-                                expandedCategories + category
-                            }
-                            expandedCategoriesKey = updated.joinToString(",") { it.name }
-                        }
-
-                        LaunchedEffect(activeMenuSection, currentDestination) {
-                            val activeCategory = when (activeMenuSection) {
-                                MenuSection.SETTINGS,
-                                MenuSection.BACKUP_RESTORE,
-                                MenuSection.FIREBASE_USAGE,
-                                MenuSection.APP_USERS -> AdminMenuCategory.CLOUD_CONFIG
-                                MenuSection.PROFILE -> null
-                                MenuSection.NONE -> when (currentDestination) {
-                                    AppDestinations.DAILY_ENTRY,
-                                    AppDestinations.ALL_RECORDS,
-                                    AppDestinations.ALLOWANCE,
-                                    AppDestinations.PDF_BILLS,
-                                    AppDestinations.STAFF_MASTER -> AdminMenuCategory.REPORTS_BILLING
-                                    AppDestinations.DUTY_SUMMARY -> null
                                 }
                             }
-                            if (activeCategory != null && activeCategory !in expandedCategories) {
-                                expandedCategoriesKey = (expandedCategories + activeCategory)
-                                    .joinToString(",") { it.name }
+
+                            // Group Card 1: Staff Master & Cloud / Settings
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = m2CardBg,
+                                border = BorderStroke(1.dp, m2CardBorder)
+                            ) {
+                                Column {
+                                    M2DrawerRow(
+                                        label = AppDestinations.STAFF_MASTER.label,
+                                        iconRes = AppDestinations.STAFF_MASTER.icon,
+                                        tint = m2Blue,
+                                        selected = activeMenuSection == MenuSection.NONE &&
+                                            currentDestination == AppDestinations.STAFF_MASTER,
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            activeMenuSection = MenuSection.NONE
+                                            currentDestination = AppDestinations.STAFF_MASTER
+                                            coroutineScope.launch { drawerState.close() }
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        color = m2Divider
+                                    )
+                                    M2DrawerRow(
+                                        label = "Settings (Allowance & Cloud)",
+                                        icon = Icons.Default.Settings,
+                                        tint = m2Purple,
+                                        selected = activeMenuSection == MenuSection.SETTINGS,
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            activeMenuSection = MenuSection.SETTINGS
+                                            coroutineScope.launch { drawerState.close() }
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        color = m2Divider
+                                    )
+                                    M2DrawerRow(
+                                        label = "Backup & Restore",
+                                        icon = Icons.Default.Backup,
+                                        tint = m2Purple,
+                                        selected = activeMenuSection == MenuSection.BACKUP_RESTORE,
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            activeMenuSection = MenuSection.BACKUP_RESTORE
+                                            coroutineScope.launch { drawerState.close() }
+                                        }
+                                    )
+                                    if (RoleAccessController.isAdminFlavor()) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            color = m2Divider
+                                        )
+                                        M2DrawerRow(
+                                            label = "Firebase Usage & Storage",
+                                            icon = Icons.Default.CloudQueue,
+                                            tint = m2Purple,
+                                            selected = activeMenuSection == MenuSection.FIREBASE_USAGE,
+                                            onClick = {
+                                                AppHaptics.trigger(context)
+                                                activeMenuSection = MenuSection.FIREBASE_USAGE
+                                                coroutineScope.launch { drawerState.close() }
+                                            }
+                                        )
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                            color = m2Divider
+                                        )
+                                        M2DrawerRow(
+                                            label = "App Users & Devices",
+                                            icon = Icons.Default.Devices,
+                                            tint = m2Purple,
+                                            selected = activeMenuSection == MenuSection.APP_USERS,
+                                            onClick = {
+                                                AppHaptics.trigger(context)
+                                                activeMenuSection = MenuSection.APP_USERS
+                                                coroutineScope.launch { drawerState.close() }
+                                            }
+                                        )
+                                    }
+                                }
                             }
-                        }
 
-                        val reportDestinations = listOf(
-                            AppDestinations.DAILY_ENTRY,
-                            AppDestinations.ALL_RECORDS,
-                            AppDestinations.ALLOWANCE,
-                            AppDestinations.PDF_BILLS,
-                            AppDestinations.STAFF_MASTER
-                        )
-                        val reportsActive = activeMenuSection == MenuSection.NONE &&
-                            currentDestination in reportDestinations
-
-                        AdminDrawerCategory(
-                            title = AdminMenuCategory.REPORTS_BILLING.title,
-                            icon = Icons.Default.Description,
-                            expanded = AdminMenuCategory.REPORTS_BILLING in expandedCategories,
-                            hasActiveChild = reportsActive,
-                            accentColor = navSelectedColor,
-                            categoryColor = if (effectiveDarkTheme) Color(0xFF64B5F6) else Color(0xFF1565C0),
-                            onToggle = { toggleCategory(AdminMenuCategory.REPORTS_BILLING) }
-                        ) {
-                            reportDestinations.forEach { item ->
-                                val isSelected = activeMenuSection == MenuSection.NONE && currentDestination == item
-                                NavigationDrawerItem(
-                                    label = {
-                                        Text(
-                                            text = item.label,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    selected = isSelected,
-                                    onClick = {
-                                        AppHaptics.trigger(context)
-                                        activeMenuSection = MenuSection.NONE
-                                        currentDestination = item
-                                        coroutineScope.launch { drawerState.close() }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            painter = painterResource(item.icon),
-                                            contentDescription = item.label,
-                                            tint = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    },
-                                    colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = Color.Transparent,
-                                        selectedTextColor = navSelectedColor
-                                    ),
-                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                                )
+                            // Group Card 2: System & Maintenance
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = m2CardBg,
+                                border = BorderStroke(1.dp, m2CardBorder)
+                            ) {
+                                Column {
+                                    M2DrawerRow(
+                                        label = "Cache Cleaner",
+                                        icon = Icons.Default.CleaningServices,
+                                        tint = m2Teal,
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            coroutineScope.launch { drawerState.close() }
+                                            showCacheCleanerDialog = true
+                                        }
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = 14.dp),
+                                        color = m2Divider
+                                    )
+                                    M2DrawerRow(
+                                        label = "App Update Check",
+                                        icon = Icons.Default.SystemUpdate,
+                                        tint = m2Teal,
+                                        onClick = {
+                                            AppHaptics.trigger(context)
+                                            coroutineScope.launch { drawerState.close() }
+                                            preloadedPushedUpdate = null
+                                            activePushedAt = 0L
+                                            showUpdateDialog = true
+                                        }
+                                    )
+                                }
                             }
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        val cloudConfigActive = activeMenuSection == MenuSection.SETTINGS ||
-                            activeMenuSection == MenuSection.BACKUP_RESTORE ||
-                            activeMenuSection == MenuSection.FIREBASE_USAGE ||
-                            activeMenuSection == MenuSection.APP_USERS
-
-                        AdminDrawerCategory(
-                            title = AdminMenuCategory.CLOUD_CONFIG.title,
-                            icon = Icons.Default.Tune,
-                            expanded = AdminMenuCategory.CLOUD_CONFIG in expandedCategories,
-                            hasActiveChild = cloudConfigActive,
-                            accentColor = navSelectedColor,
-                            categoryColor = if (effectiveDarkTheme) Color(0xFFB388FF) else Color(0xFF5E35B1),
-                            onToggle = { toggleCategory(AdminMenuCategory.CLOUD_CONFIG) }
-                        ) {
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        text = "Settings (Allowance & Cloud)",
-                                        fontWeight = if (activeMenuSection == MenuSection.SETTINGS) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                selected = activeMenuSection == MenuSection.SETTINGS,
-                                onClick = {
-                                    AppHaptics.trigger(context)
-                                    activeMenuSection = MenuSection.SETTINGS
-                                    coroutineScope.launch { drawerState.close() }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Settings,
-                                        contentDescription = "Settings",
-                                        tint = if (activeMenuSection == MenuSection.SETTINGS) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                },
-                                colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = Color.Transparent,
-                                    selectedTextColor = navSelectedColor
-                                ),
-                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                            )
-
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        text = "Backup & Restore",
-                                        fontWeight = if (activeMenuSection == MenuSection.BACKUP_RESTORE) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                },
-                                selected = activeMenuSection == MenuSection.BACKUP_RESTORE,
-                                onClick = {
-                                    AppHaptics.trigger(context)
-                                    activeMenuSection = MenuSection.BACKUP_RESTORE
-                                    coroutineScope.launch { drawerState.close() }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Default.Backup,
-                                        contentDescription = "Backup & Restore",
-                                        tint = if (activeMenuSection == MenuSection.BACKUP_RESTORE) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                },
-                                colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = Color.Transparent,
-                                    selectedTextColor = navSelectedColor
-                                ),
-                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                            )
-
-                            if (RoleAccessController.isAdminFlavor()) {
-                                NavigationDrawerItem(
-                                    label = {
-                                        Text(
-                                            text = "Firebase Usage & Storage",
-                                            fontWeight = if (activeMenuSection == MenuSection.FIREBASE_USAGE) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    selected = activeMenuSection == MenuSection.FIREBASE_USAGE,
-                                    onClick = {
-                                        AppHaptics.trigger(context)
-                                        activeMenuSection = MenuSection.FIREBASE_USAGE
-                                        coroutineScope.launch { drawerState.close() }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Default.CloudQueue,
-                                            contentDescription = "Firebase Usage & Storage",
-                                            tint = if (activeMenuSection == MenuSection.FIREBASE_USAGE) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    },
-                                    colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = Color.Transparent,
-                                        selectedTextColor = navSelectedColor
-                                    ),
-                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                                )
-
-                                NavigationDrawerItem(
-                                    label = {
-                                        Text(
-                                            text = "App Users & Devices",
-                                            fontWeight = if (activeMenuSection == MenuSection.APP_USERS) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    },
-                                    selected = activeMenuSection == MenuSection.APP_USERS,
-                                    onClick = {
-                                        AppHaptics.trigger(context)
-                                        activeMenuSection = MenuSection.APP_USERS
-                                        coroutineScope.launch { drawerState.close() }
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Devices,
-                                            contentDescription = "App Users & Devices",
-                                            tint = if (activeMenuSection == MenuSection.APP_USERS) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(21.dp)
-                                        )
-                                    },
-                                    colors = NavigationDrawerItemDefaults.colors(
-                                        selectedContainerColor = Color.Transparent,
-                                        selectedTextColor = navSelectedColor
-                                    ),
-                                    modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 16.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        val maintenanceActive = showCacheCleanerDialog || showUpdateDialog
-
-                        AdminDrawerCategory(
-                            title = AdminMenuCategory.SYSTEM_MAINTENANCE.title,
-                            icon = Icons.Default.Build,
-                            expanded = AdminMenuCategory.SYSTEM_MAINTENANCE in expandedCategories,
-                            hasActiveChild = maintenanceActive,
-                            accentColor = navSelectedColor,
-                            categoryColor = if (effectiveDarkTheme) Color(0xFF80CBC4) else Color(0xFF00796B),
-                            onToggle = { toggleCategory(AdminMenuCategory.SYSTEM_MAINTENANCE) }
-                        ) {
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        text = "Cache Cleaner",
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                selected = false,
-                                onClick = {
-                                    AppHaptics.trigger(context)
-                                    coroutineScope.launch { drawerState.close() }
-                                    showCacheCleanerDialog = true
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Default.CleaningServices,
-                                        contentDescription = "Cache Cleaner",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                },
-                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                            )
-
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        text = "App Update Check",
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                selected = false,
-                                onClick = {
-                                    AppHaptics.trigger(context)
-                                    coroutineScope.launch { drawerState.close() }
-                                    preloadedPushedUpdate = null
-                                    activePushedAt = 0L
-                                    showUpdateDialog = true
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = Icons.Default.SystemUpdate,
-                                        contentDescription = "App Update Check",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                },
-                                modifier = Modifier.padding(start = 20.dp, end = 12.dp, top = 2.dp, bottom = 2.dp)
-                            )
                         }
                     }
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 16.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-
-                    NavigationDrawerItem(
-                        label = {
-                            Text(
-                                text = "Sign Out / Switch Account",
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        selected = false,
-                        onClick = {
-                            AppHaptics.trigger(context)
-                            performLogout()
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = "Sign Out",
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Text(
-                        text = "App Version v$appVersionName (Build $appVersionCode)",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                    // Sticky Footer: Sign Out + Version
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
-                            .padding(bottom = 12.dp)
-                    )
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    AppHaptics.trigger(context)
+                                    performLogout()
+                                },
+                            shape = RoundedCornerShape(12.dp),
+                            color = m2LogoutBg
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 11.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.Logout,
+                                    contentDescription = "Sign Out",
+                                    tint = m2LogoutText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Sign Out / Switch Account",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = m2LogoutText
+                                )
+                            }
+                        }
+                        Text(
+                            text = "v$appVersionName (Build $appVersionCode) • VVDMC",
+                            fontSize = 10.5.sp,
+                            color = drawerMutedText,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -1489,7 +1397,8 @@ fun DailyReportsApp(
                                 text = item.label,
                                 maxLines = 1,
                                 softWrap = false,
-                                fontSize = 11.sp,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = if (isEmployeeMode) 9.5.sp else 11.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = if (isSelected) navSelectedColor else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1749,6 +1658,15 @@ fun DailyReportsApp(
                                         )
                                     }
                                 }
+                                AppDestinations.HOLIDAY_LEAVE -> {
+                                    PublicHolidaySpecialLeaveSection(
+                                        repository = staffRepository,
+                                        lockedEmployeeId = if (isEmployeeMode) loggedInEmployee?.id else null,
+                                        isReadOnly = isEmployeeMode,
+                                        onOpenMenu = openMenu,
+                                        modifier = Modifier.padding(innerPadding)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1767,82 +1685,223 @@ fun DailyReportsApp(
     }
 
     if (isEmployeeMode && loggedInEmployee != null && pendingEmpPaidAlerts.isNotEmpty()) {
-        AlertDialog(
-            onDismissRequest = {
-                AllowanceNotificationHelper.markAlertsSeen(
-                    context,
-                    pendingEmpPaidAlerts.map { it.key }.toSet()
-                )
-                pendingEmpPaidAlerts = emptyList()
-            },
-            title = {
-                Text(
-                    text = "भत्ता Paid सूचना",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "${com.uom.vvdmc.dr.data.EmployeeNameMapper.toEnglishDisplayName(loggedInEmployee.fullName)}, तुमचा खालील भत्ता Admin ने Paid केला आहे:",
-                        fontSize = 14.sp
-                    )
-                    pendingEmpPaidAlerts.forEach { alert ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                            modifier = Modifier.fillMaxWidth()
+        val paIsDark = isAppDarkTheme()
+        val paCardBg = if (paIsDark) Color(0xFF131E33) else Color.White
+        val paBorder = if (paIsDark) Color(0xFF1E3A2F) else Color(0xFFD1FAE5)
+        val paTitle = if (paIsDark) Color(0xFFF1F5F9) else Color(0xFF0F172A)
+        val paSub = if (paIsDark) Color(0xFF94A3B8) else Color(0xFF475569)
+        val paMintBg = if (paIsDark) Color(0xFF102A22) else Color(0xFFF0FDF4)
+        val paMintBorder = if (paIsDark) Color(0xFF1E4D3B) else Color(0xFFBBF7D0)
+        val paOuterCircle = if (paIsDark) Color(0xFF14382A) else Color(0xFFDCFCE7)
+        val paGreen = Color(0xFF16A34A)
+        val paLabelGreen = if (paIsDark) Color(0xFF4ADE80) else Color(0xFF15803D)
+        val paPillBg = if (paIsDark) Color(0xFF174030) else Color(0xFFDCFCE7)
+        val paPillFg = if (paIsDark) Color(0xFF86EFAC) else Color(0xFF166534)
+        val paAmountColor = if (paIsDark) Color(0xFF86EFAC) else Color(0xFF14532D)
+        val paOkBorder = if (paIsDark) Color(0xFF334155) else Color(0xFFCBD5E1)
+        val paOkText = if (paIsDark) Color(0xFFE2E8F0) else Color(0xFF334155)
+        val dismissPaidAlerts: () -> Unit = {
+            AllowanceNotificationHelper.markAlertsSeen(
+                context,
+                pendingEmpPaidAlerts.map { it.key }.toSet()
+            )
+            pendingEmpPaidAlerts = emptyList()
+        }
+        val empDisplayName = com.uom.vvdmc.dr.data.EmployeeNameMapper.toEnglishDisplayName(
+            loggedInEmployee.fullName
+        )
+
+        Dialog(
+            onDismissRequest = dismissPaidAlerts,
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = paCardBg,
+                shadowElevation = 8.dp,
+                border = BorderStroke(1.dp, paBorder)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(62.dp)
+                            .clip(CircleShape)
+                            .background(paOuterCircle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(paGreen),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = "Allowance Paid Alert",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = paTitle,
+                        textAlign = TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = if (pendingEmpPaidAlerts.size == 1) {
+                            "$empDisplayName,\nyour allowance below has been paid:"
+                        } else {
+                            "$empDisplayName,\nyour allowances below have been paid:"
+                        },
+                        fontSize = 13.sp,
+                        color = paSub,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 19.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 260.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pendingEmpPaidAlerts.forEach { alert ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(16.dp),
+                                color = paMintBg,
+                                border = BorderStroke(1.dp, paMintBorder)
                             ) {
-                                Text(
-                                    text = "${alert.title} (${alert.monthTitle}) — ₹${alert.amount}",
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.5.sp
-                                )
-                                Text(
-                                    text = "Paid Date: ${alert.paidDate}",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = alert.title,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = paLabelGreen
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = paPillBg
+                                        ) {
+                                            Text(
+                                                text = alert.monthTitle,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = paPillFg,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "₹${alert.amount}",
+                                        fontSize = if (pendingEmpPaidAlerts.size == 1) 30.sp else 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = paAmountColor
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarToday,
+                                            contentDescription = null,
+                                            tint = paGreen,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "Paid Date: ${alert.paidDate}",
+                                            fontSize = 11.5.sp,
+                                            color = paSub,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        AppHaptics.trigger(context)
-                        AllowanceNotificationHelper.markAlertsSeen(
-                            context,
-                            pendingEmpPaidAlerts.map { it.key }.toSet()
-                        )
-                        pendingEmpPaidAlerts = emptyList()
-                        activeMenuSection = MenuSection.NONE
-                        currentDestination = AppDestinations.ALLOWANCE
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                AppHaptics.trigger(context)
+                                dismissPaidAlerts()
+                            },
+                            modifier = Modifier
+                                .weight(0.75f)
+                                .height(42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, paOkBorder)
+                        ) {
+                            Text(
+                                text = "OK",
+                                color = paOkText,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                AppHaptics.trigger(context)
+                                dismissPaidAlerts()
+                                activeMenuSection = MenuSection.NONE
+                                currentDestination = AppDestinations.ALLOWANCE
+                            },
+                            modifier = Modifier
+                                .weight(1.25f)
+                                .height(42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = paGreen,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text(
+                                text = "View Allowance",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                ) {
-                    Text("View Allowance")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        AppHaptics.trigger(context)
-                        AllowanceNotificationHelper.markAlertsSeen(
-                            context,
-                            pendingEmpPaidAlerts.map { it.key }.toSet()
-                        )
-                        pendingEmpPaidAlerts = emptyList()
-                    }
-                ) {
-                    Text("OK")
                 }
             }
-        )
+        }
     }
 
     if (showBatteryOptPromptDialog && isEmployeeMode) {
@@ -2028,7 +2087,128 @@ enum class AppDestinations(
     DUTY_SUMMARY("Duty Summary", R.drawable.ic_assignment),
     ALLOWANCE("Allowance", R.drawable.ic_allowance),
     PDF_BILLS("PDF Bills", R.drawable.ic_pdf_bills),
+    HOLIDAY_LEAVE("Holiday & Leave", R.drawable.ic_holiday_leave),
     STAFF_MASTER("Staff Master", R.drawable.ic_staff_master),
+}
+
+@Composable
+private fun M2DrawerQuickTile(
+    label: String,
+    iconRes: Int,
+    accentColor: Color,
+    selected: Boolean,
+    cardBg: Color,
+    cardBorder: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) accentColor else cardBg,
+        border = BorderStroke(1.dp, if (selected) accentColor else cardBorder),
+        shadowElevation = if (selected) 2.dp else 0.5.dp
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) Color.White.copy(alpha = 0.22f)
+                        else accentColor.copy(alpha = 0.13f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = label,
+                    tint = if (selected) Color.White else accentColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Text(
+                text = label,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun M2DrawerRow(
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+    iconRes: Int? = null,
+    subtitle: String? = null,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    selected: Boolean = false,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (selected) tint.copy(alpha = 0.10f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+        } else if (iconRes != null) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                color = if (selected) tint else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 10.5.sp,
+                    color = subtitleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = if (selected) tint else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.size(18.dp)
+        )
+    }
 }
 
 @Preview(showBackground = true)

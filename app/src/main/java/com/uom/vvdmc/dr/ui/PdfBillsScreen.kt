@@ -203,6 +203,7 @@ fun PdfBillsScreen(
         )
     }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { visibleSections.size })
+    PagerSwipeHaptics(pagerState)
     val coroutineScope = rememberCoroutineScope()
 
     val isDark = isAppDarkTheme()
