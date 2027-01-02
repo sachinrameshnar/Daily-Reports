@@ -344,20 +344,24 @@ fun PdfBillsScreen(
     val reportYears = remember(monthlyGroups) {
         monthlyGroups.map { it.sortKey / 100 }.distinct().sortedDescending()
     }
-    val holidayYearOptions = remember(holidayLeaveSyncVersion) {
-        PublicHolidayLeaveStore.getYearOptions(context, YearPeriodType.CALENDAR)
+    val holidayYearOptions = remember(holidayLeaveSyncVersion, reportYears, currentYearInt) {
+        reportYears.ifEmpty { listOf(currentYearInt) }.map {
+            PublicHolidayLeaveStore.formatCalendarYearKey(it)
+        }
     }
-    val holidayYearInts = remember(holidayYearOptions) {
-        holidayYearOptions.map { PublicHolidayLeaveStore.extractStartYear(it) }
+    val availableYears = remember(reportYears, currentYearInt) {
+        reportYears.ifEmpty { listOf(currentYearInt) }
     }
-    val availableYears = remember(reportYears, holidayYearInts, currentYearInt) {
-        (reportYears + holidayYearInts + currentYearInt).distinct().sortedDescending()
-    }
-    val latestReportYearKey = remember(reportYears, currentYearInt) {
-        (reportYears.firstOrNull() ?: currentYearInt).toString()
+    val latestReportYearKey = remember(availableYears) {
+        availableYears.first().toString()
     }
     var selectedYearKey by rememberSaveable {
         mutableStateOf(latestReportYearKey)
+    }
+    LaunchedEffect(availableYears) {
+        if (selectedYearKey != "ALL" && selectedYearKey.toIntOrNull() !in availableYears) {
+            selectedYearKey = latestReportYearKey
+        }
     }
     var yearDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -1383,29 +1387,31 @@ private fun PdfYearSwitcherBar(
                     expanded = dropdownExpanded,
                     onDismissRequest = { onDropdownExpandChange(false) }
                 ) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "All Years",
-                                fontWeight = if (selectedYearKey == "ALL") FontWeight.Bold else FontWeight.Medium
-                            )
-                        },
-                        trailingIcon = if (selectedYearKey == "ALL") {
-                            {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color(0xFF0288D1),
-                                    modifier = Modifier.size(18.dp)
+                    if (yearOptions.size > 1) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "All Years",
+                                    fontWeight = if (selectedYearKey == "ALL") FontWeight.Bold else FontWeight.Medium
                                 )
+                            },
+                            trailingIcon = if (selectedYearKey == "ALL") {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color(0xFF0288D1),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                AppHaptics.trigger(context)
+                                onSelectYearKey("ALL")
                             }
-                        } else null,
-                        onClick = {
-                            AppHaptics.trigger(context)
-                            onSelectYearKey("ALL")
-                        }
-                    )
-                    HorizontalDivider()
+                        )
+                        HorizontalDivider()
+                    }
                     yearOptions.forEach { yr ->
                         val isSelected = yr == selectedYearKey
                         DropdownMenuItem(
